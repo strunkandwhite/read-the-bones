@@ -208,6 +208,22 @@ describe("DeckZone off-color count", () => {
     expect(within(zoneHeader("deck")).getByText("Off-color cards: 1")).toBeTruthy();
   });
 
+  it("counts a spell with a land back face but not a card with a land front", () => {
+    const mdfcData = new Map(scryfallData);
+    const [spellName, spellCard] = spell("Spell Front", ["R"]);
+    mdfcData.set(spellName, { ...spellCard, typeLine: "Instant // Land" });
+    const [landName, landCard] = spell("Land Front", ["R"]);
+    mdfcData.set(landName, { ...landCard, typeLine: "Land // Instant" });
+
+    renderZone(
+      "deck",
+      { "mv-2": [...Array(10).fill("White Knight"), "Spell Front", "Land Front"] },
+      { scryfallData: mdfcData }
+    );
+
+    expect(within(zoneHeader("deck")).getByText("Off-color cards: 1")).toBeTruthy();
+  });
+
   it("does not show the count off localhost", () => {
     isLocalClientMock.mockReturnValue(false);
     renderZone("deck", SPLASH_DECK, { scryfallData });

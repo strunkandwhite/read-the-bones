@@ -10,7 +10,7 @@ import {
   toBaseColumnKey,
 } from "@/core/deckBuilder";
 import { colorSourceSplits, isNotableColor } from "@/core/manaSources";
-import { isLand, isCreature } from "@/core/cardTypes";
+import { isLand, isCreature, isFrontFaceLand } from "@/core/cardTypes";
 import { countOffColorCards } from "@/core/offColor";
 import { isLocalClient } from "@/core/isLocal";
 import { ColorPills } from "../ManaSymbols";
@@ -102,27 +102,34 @@ export function DeckZone({
   // maindeck has a manabase to say anything about.
   const isLocal = useMemo(() => isLocalClient(), []);
 
+  const maindeckCardNames = useMemo(
+    () =>
+      isLocal && zone === "deck"
+        ? columnKeysForZone(zone).flatMap((key) => columns[key] ?? [])
+        : [],
+    [isLocal, zone, columns]
+  );
+
   const colorSplits = useMemo(() => {
     if (!isLocal || zone !== "deck") return [];
-    const cardNames = columnKeysForZone(zone).flatMap((key) => columns[key] ?? []);
-    return colorSourceSplits(cardNames, scryfallData).filter(isNotableColor);
-  }, [isLocal, zone, columns, scryfallData]);
+    return colorSourceSplits(maindeckCardNames, scryfallData).filter(isNotableColor);
+  }, [isLocal, zone, maindeckCardNames, scryfallData]);
 
   // Descriptive only: how many maindeck spells sit outside the deck's inferred
   // colors. Localhost-only, like the color-source readout above.
   const offColorCount = useMemo(() => {
     if (!isLocal || zone !== "deck") return null;
-    const deckCards = columnKeysForZone(zone)
-      .flatMap((key) => columns[key] ?? [])
-      .map((name) => {
-        const card = scryfallData.get(name);
-        return {
-          colorIdentity: card?.colorIdentity ?? [],
-          isLand: BASIC_LAND_SET.has(name) || isLand(card?.typeLine ?? ""),
-        };
-      });
+    const deckCards = maindeckCardNames.map((name) => {
+      const card = scryfallData.get(name);
+      return {
+        colorIdentity: card?.colorIdentity ?? [],
+        // A spell with a land back face is a spell; only the front face counts.
+        // Basics are matched by name because they may be absent from scryfallData.
+        isLand: BASIC_LAND_SET.has(name) || isFrontFaceLand(card?.typeLine ?? ""),
+      };
+    });
     return countOffColorCards(deckCards);
-  }, [isLocal, zone, columns, scryfallData]);
+  }, [isLocal, zone, maindeckCardNames, scryfallData]);
 
   // Compute which specific card instances are floated.
   // Cards that are both floated AND queued show as queued (stronger intent).
