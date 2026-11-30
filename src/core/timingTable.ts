@@ -10,11 +10,13 @@ import type { DraftHistory } from "./db/queries/stats/draftHistories";
 import { cardNameKey } from "./cardNames";
 import { sessionsAgoByDraft } from "./draftSessions";
 import { pickScore, type DraftObservation } from "./pickScore";
-import { cardSpread, estimateOverdueHazard, pooledSpread } from "./pickTiming";
+import { cardSpread, estimateOverdueHazard, pickQuantiles, pooledSpread } from "./pickTiming";
 
 export interface CardTiming {
   geomean: number;
   sigma: number;
+  /** Unclipped; null under five recorded positions. */
+  range: { low: number; high: number } | null;
 }
 
 export interface TimingTable {
@@ -95,6 +97,7 @@ export function buildTimingTable(drafts: DraftHistory[], landNames: Set<string>)
     cards.set(cardName, {
       geomean: pickScore(observations),
       sigma: cardSpread(observations, pooledSigma),
+      range: pickQuantiles(observations),
     });
   }
 
@@ -107,8 +110,7 @@ export function buildTimingTable(drafts: DraftHistory[], landNames: Set<string>)
  * we cannot see".
  */
 function overdueHazardFor(drafts: DraftHistory[], cards: Map<string, CardTiming>): number {
-  const exposures: { geomean: number; firstPickPosition: number | null; totalPicks: number }[] =
-    [];
+  const exposures: { geomean: number; firstPickPosition: number | null; totalPicks: number }[] = [];
   for (const draft of drafts) {
     if (draft.optedOutSeats.size > 0) continue;
     for (const { cardName, pickPositions } of cardsInDraft(draft)) {

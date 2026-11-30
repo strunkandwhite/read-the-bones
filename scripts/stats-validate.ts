@@ -16,8 +16,17 @@ import { loadEnv } from "../src/core/db/ingest/utils";
 import { buildTimingTable } from "../src/core/timingTable";
 import { baseRatePredictor } from "./lib/statsValidation/baseRate";
 import { buildFolds } from "./lib/statsValidation/folds";
-import { rangeCoverage, type RangeMethod } from "./lib/statsValidation/rangeCoverage";
-import { calibrationBands, pairedBootstrap, rowLogLoss } from "./lib/statsValidation/scoring";
+import {
+  rangeCoverage,
+  rangeCoverageDetail,
+  type RangeMethod,
+} from "./lib/statsValidation/rangeCoverage";
+import {
+  calibrationBands,
+  logLoss,
+  pairedBootstrap,
+  rowLogLoss,
+} from "./lib/statsValidation/scoring";
 import { wheelRows, type WheelRow } from "./lib/statsValidation/wheelRows";
 
 const CALIBRATION_BAND_MIN_ROWS = 300;
@@ -28,8 +37,11 @@ const RANGE_COVERAGE_NEWEST = { min: 0.7, max: 0.9 };
 const BOOTSTRAP_ITERATIONS = 2000;
 const PRNG_SEED = 42;
 
-/** The usual-range method whose coverage is gated; both are always printed. */
-const RANGE_METHOD: RangeMethod = "lognormal";
+/**
+ * The usual-range method whose coverage is gated; both are always printed.
+ * Must name the method the app displays (pickRange in calculateCardStats).
+ */
+const RANGE_METHOD: RangeMethod = "empirical";
 const RANGE_METHODS: RangeMethod[] = ["lognormal", "empirical"];
 
 interface ScoredRow {
@@ -45,12 +57,10 @@ interface Coverage {
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 const num = (value: number) => value.toFixed(4);
 
-function meanLoss(scored: ScoredRow[], pick: (item: ScoredRow) => number): number {
-  if (scored.length === 0) return NaN;
-  let total = 0;
-  for (const item of scored) total += rowLogLoss(pick(item), item.row.taken);
-  return total / scored.length;
-}
+const modelLossOf = (scored: ScoredRow[]) =>
+  logLoss(scored.map((item) => ({ predicted: item.row.predicted, taken: item.row.taken })));
+const baseLossOf = (scored: ScoredRow[]) =>
+  logLoss(scored.map((item) => ({ predicted: item.baseRate, taken: item.row.taken })));
 
 function addCoverage(into: Coverage, from: Coverage): void {
   into.inside += from.inside;
@@ -71,8 +81,8 @@ function within(value: number, range: { min: number; max: number }): boolean {
 
 /** Log loss, calibration and overdue measures for one set of scored rows. */
 function describeRows(scored: ScoredRow[], newestDate: string | null) {
-  const modelLoss = meanLoss(scored, (item) => item.row.predicted);
-  const baseLoss = meanLoss(scored, (item) => item.baseRate);
+  const modelLoss = modelLossOf(scored);
+  const baseLoss = baseLossOf(scored);
 
   const byDraft = new Map<string, { a: number[]; b: number[] }>();
   for (const item of scored) {
@@ -102,8 +112,8 @@ function describeRows(scored: ScoredRow[], newestDate: string | null) {
     bands,
     overdue,
     newestRows: newest.length,
-    newestModelLoss: meanLoss(newest, (item) => item.row.predicted),
-    newestBaseLoss: meanLoss(newest, (item) => item.baseRate),
+    newestModelLoss: modelLossOf(newest),
+    newestBaseLoss: baseLossOf(newest),
     takeRate: scored.filter((item) => item.row.taken).length / Math.max(scored.length, 1),
   };
 }
@@ -153,12 +163,15 @@ async function main() {
   const scoredRedacted: ScoredRow[] = [];
   const coverage = new Map<string, { pooled: Coverage; newest: Coverage }>();
   const redactedCoverage = new Map<RangeMethod, Coverage>();
+  const unranged = new Map<RangeMethod, number>();
+  const common = { ranged: 0, lognormalInside: 0, empiricalInside: 0 };
   for (const method of RANGE_METHODS) {
     coverage.set(method, {
       pooled: { inside: 0, picked: 0 },
       newest: { inside: 0, picked: 0 },
     });
     redactedCoverage.set(method, { inside: 0, picked: 0 });
+    unranged.set(method, 0);
   }
 
   for (const fold of folds) {
@@ -176,9 +189,14 @@ async function main() {
 
       const completeTargets = fold.targets.filter((draft) => draft.optedOutSeats.size === 0);
       const redactedTargets = fold.targets.filter((draft) => draft.optedOutSeats.size > 0);
+      const detail = rangeCoverageDetail({ ...fold, targets: completeTargets }, table);
+      common.ranged += detail.common.ranged;
+      common.lognormalInside += detail.common.lognormalInside;
+      common.empiricalInside += detail.common.empiricalInside;
       for (const method of RANGE_METHODS) {
         const entry = coverage.get(method)!;
-        const complete = rangeCoverage({ ...fold, targets: completeTargets }, table, method);
+        const complete = { inside: detail[method].inside, picked: detail[method].ranged };
+        unranged.set(method, unranged.get(method)! + detail.picked - detail[method].ranged);
         addCoverage(entry.pooled, complete);
         if (fold.sessionDate === newestScoredDate) addCoverage(entry.newest, complete);
         addCoverage(
@@ -233,6 +251,14 @@ async function main() {
         `newest ${pct(share(entry.newest))} (${entry.newest.inside}/${entry.newest.picked})`
     );
   }
+  for (const method of RANGE_METHODS) {
+    console.log(`  ${method}: ${unranged.get(method)} picked first copies got no range`);
+  }
+  console.log(
+    `  common set (both methods give a range, ${common.ranged} cards): ` +
+      `lognormal ${pct(common.lognormalInside / common.ranged)} (${common.lognormalInside}/${common.ranged}), ` +
+      `empirical ${pct(common.empiricalInside / common.ranged)} (${common.empiricalInside}/${common.ranged})`
+  );
   const gatedCoverage = coverage.get(RANGE_METHOD)!;
   const rangeHolds =
     within(share(gatedCoverage.pooled), RANGE_COVERAGE_POOLED) &&

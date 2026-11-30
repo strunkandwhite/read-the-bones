@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TimingTable } from "../../../src/core/timingTable";
-import { empiricalRange, rangeCoverage } from "./rangeCoverage";
+import { empiricalRange } from "../../../src/core/pickTiming";
+import { rangeCoverage, rangeCoverageDetail } from "./rangeCoverage";
 import { makeDraft } from "./testFixtures";
 
 describe("rangeCoverage", () => {
@@ -8,8 +9,8 @@ describe("rangeCoverage", () => {
     // geomean 10, sigma 0.2 → range about 8-13
     const table: TimingTable = {
       cards: new Map([
-        ["A", { geomean: 10, sigma: 0.2 }],
-        ["B", { geomean: 10, sigma: 0.2 }],
+        ["A", { geomean: 10, sigma: 0.2, range: null }],
+        ["B", { geomean: 10, sigma: 0.2, range: null }],
       ]),
       pooledSigma: 0.2,
       overdueHazard: 0.05,
@@ -51,5 +52,57 @@ describe("rangeCoverage", () => {
       poolSize: 100,
     }));
     expect(empiricalRange(observations, 450)).toEqual({ low: 1, high: 9 });
+  });
+
+  it("reports the cards each method leaves out and the common set", () => {
+    const table: TimingTable = {
+      cards: new Map([
+        ["Long", { geomean: 10, sigma: 0.2, range: null }],
+        ["Short", { geomean: 10, sigma: 0.2, range: null }],
+      ]),
+      pooledSigma: 0.2,
+      overdueHazard: 0.05,
+    };
+    // Long is in all six training drafts, Short only in the first two.
+    const trainDraft = (index: number, withShort: boolean) =>
+      makeDraft({
+        draftId: `t${index}`,
+        draftDate: `2026-01-0${index}`,
+        pool: new Map(
+          withShort
+            ? [
+                ["Long", 1],
+                ["Short", 1],
+              ]
+            : [["Long", 1]]
+        ),
+        picks: [
+          { pickN: 10, seat: 1, cardName: "Long" },
+          ...(withShort ? [{ pickN: 11, seat: 2, cardName: "Short" }] : []),
+        ],
+      });
+    const train = [1, 2, 3, 4, 5, 6].map((index) => trainDraft(index, index <= 2));
+    const target = makeDraft({
+      draftId: "x",
+      draftDate: "2026-02-01",
+      pool: new Map([
+        ["Long", 1],
+        ["Short", 1],
+      ]),
+      picks: [
+        { pickN: 10, seat: 1, cardName: "Long" },
+        { pickN: 10, seat: 2, cardName: "Short" },
+      ],
+    });
+
+    const detail = rangeCoverageDetail(
+      { sessionDate: target.draftDate, train, targets: [target], scored: true },
+      table
+    );
+
+    expect(detail.picked).toBe(2);
+    expect(detail.lognormal.ranged).toBe(2);
+    expect(detail.empirical.ranged).toBe(1);
+    expect(detail.common.ranged).toBe(1);
   });
 });

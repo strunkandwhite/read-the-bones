@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { calculateCardStats } from "./calculateStats";
-import { cardSpread } from "./pickTiming";
+import { cardSpread, pickQuantiles } from "./pickTiming";
 import type { CardPick } from "./types";
 
 /**
@@ -493,6 +493,45 @@ describe("calculateCardStats", () => {
 
       expect(stats[0].weightedGeomean).toBe(Infinity);
       expect(stats[0].pickSpread).toBeUndefined();
+    });
+  });
+
+  describe("pickRange", () => {
+    const picksAt = (positions: number[]): CardPick[] =>
+      positions.map((pickPosition, index) =>
+        createPick({ cardName: "Card A", pickPosition, draftId: `draft-${index}` })
+      );
+
+    it("adds pickRange from the same observations as the pick score", () => {
+      const picks = picksAt([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+      const expectedObservations = picks.map((pick) => ({
+        sessionsAgo: 0,
+        pickPositions: [pick.pickPosition],
+        poolSize: 0,
+      }));
+
+      const stats = calculateCardStats(picks, oneSession(picks), { pooledSigma: 0.5 });
+
+      expect(stats[0].pickRange).toEqual(pickQuantiles(expectedObservations));
+    });
+
+    it("adds pickRange even when the pooled spread is 0", () => {
+      const picks = picksAt([10, 20, 30, 40, 50]);
+
+      const stats = calculateCardStats(picks, oneSession(picks), { pooledSigma: 0 });
+
+      expect(stats[0].pickRange).toBeDefined();
+      expect(stats[0].pickSpread).toBeUndefined();
+    });
+
+    it("omits pickRange under five positions and without timing", () => {
+      const few = picksAt([10, 20, 30, 40]);
+      const many = picksAt([10, 20, 30, 40, 50]);
+
+      expect(
+        calculateCardStats(few, oneSession(few), { pooledSigma: 0.5 })[0].pickRange
+      ).toBeUndefined();
+      expect(calculateCardStats(many, oneSession(many))[0].pickRange).toBeUndefined();
     });
   });
 });

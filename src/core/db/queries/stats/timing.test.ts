@@ -47,10 +47,49 @@ describe("getTimingTable", () => {
     expect(alpha).toBeDefined();
     expect(alpha!.geomean).toBe(Math.round(alpha!.geomean * 10) / 10);
     expect(alpha!.sigma).toBeGreaterThan(0);
-    expect(alpha!.usual_range).not.toBeNull();
-    expect(alpha!.usual_range!.low).toBeLessThanOrEqual(alpha!.usual_range!.high);
     expect(result.model.pooledSigma).toBeGreaterThan(0);
     expect(result.model).toHaveProperty("overdueHazard");
+  });
+
+  it("gives a card with five or more positions an ordered usual range", async () => {
+    for (let index = 3; index <= 7; index++) {
+      await insertDraft(db, `u${index}`, {
+        date: `2026-03-0${index}`,
+        phase: "complete",
+        cubeSnapshotId: 1,
+      });
+      await insertPickEvent(db, `u${index}`, 10 + index, 1, 1);
+    }
+
+    const result = await getTimingTable();
+
+    const alpha = result.cards.find((card) => card.card_name === "Alpha Strike")!;
+    expect(alpha.usual_range!.low).toBeLessThanOrEqual(alpha.usual_range!.high);
+  });
+
+  it("clips usual_range to the default draft length", async () => {
+    await insertCard(db, 3, "Gamma Ray", { scryfallJson: { type_line: "Instant" } });
+    await insertCubeCard(db, 1, 3);
+    for (let index = 3; index <= 7; index++) {
+      await insertDraft(db, `u${index}`, {
+        date: `2026-03-0${index}`,
+        phase: "complete",
+        cubeSnapshotId: 1,
+      });
+      await insertPickEvent(db, `u${index}`, 500, 1, 3);
+    }
+
+    const result = await getTimingTable();
+
+    const gamma = result.cards.find((card) => card.card_name === "Gamma Ray")!;
+    expect(gamma.usual_range!.high).toBe(450);
+  });
+
+  it("gives no usual_range to a card with under five positions", async () => {
+    const result = await getTimingTable();
+
+    const alpha = result.cards.find((card) => card.card_name === "Alpha Strike")!;
+    expect(alpha.usual_range).toBeNull();
   });
 
   it("reuses the memo without re-reading draft histories when nothing changed", async () => {

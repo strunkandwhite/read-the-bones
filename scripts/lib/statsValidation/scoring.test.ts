@@ -12,6 +12,8 @@ describe("scoring", () => {
     ).toBeCloseTo(Math.log(2) / 2, 5);
   });
 
+  it("has no loss for an empty group", () => expect(logLoss([])).toBeNaN());
+
   it("bootstrap interval excludes 0 when every draft favours a", () => {
     const byDraft = new Map(
       ["d1", "d2", "d3", "d4", "d5"].map((id, index) => [

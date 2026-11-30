@@ -302,6 +302,23 @@ describe("getCards", () => {
       expect(counterspell!.pickSpread).toBeGreaterThan(0);
     });
 
+    it("returns pickRange only when includeTiming is set", async () => {
+      const draftIds = ["d1", "d2", "d3", "d4", "d5"];
+      setupMockExecute({
+        draftRows: draftIds.map((id, index) => draftRow(id, { date: `2026-01-0${index + 1}` })),
+        pickRows: draftIds.map((id, index) => pickRow(id, "Counterspell", 3 + index, 1, 1)),
+        cubeCardRows: [cubeCardRow(1, 1, "Counterspell")],
+        cubeSizeRows: [cubeSizeRow(1, 200)],
+      });
+
+      const without = await getCards({});
+      const withTiming = await getCards({ includeTiming: true });
+
+      for (const card of without.cards) expect("pickRange" in card).toBe(false);
+      const counterspell = withTiming.cards.find((c) => c.cardName === "Counterspell");
+      expect(counterspell!.pickRange).toBeDefined();
+    });
+
     it("omits pickSpread when the selection is a single draft", async () => {
       twoDraftSetup([pickRow("d1", "Counterspell", 3, 1, 1), pickRow("d1", "Cancel", 20, 3, 2)]);
 

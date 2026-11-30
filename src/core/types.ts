@@ -90,6 +90,8 @@ export type CardStats = {
   colors: string[];
   /** Shrunk spread of ln(pick position), same observations as weightedGeomean; localhost only */
   pickSpread?: number;
+  /** Weighted 10th-90th percentile of pick position, same observations as weightedGeomean; unclipped; localhost only */
+  pickRange?: { low: number; high: number };
   /** Game Play Win Rate (0-1), localhost only */
   gpwr?: number;
   /** Wilson confidence interval for GPWR */

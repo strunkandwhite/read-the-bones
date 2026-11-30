@@ -9,7 +9,7 @@
 import type { Client } from "@libsql/client";
 import { getClient } from "../../client";
 import { statsPhaseFilter } from "../../../draftPhases";
-import { DEFAULT_TOTAL_PICKS, usualRange } from "../../../pickTiming";
+import { DEFAULT_TOTAL_PICKS, clipRange } from "../../../pickTiming";
 import { buildTimingTable, type TimingTable } from "../../../timingTable";
 import { computeIngestionHash } from "../../sync/domains";
 import { loadDraftHistories } from "./draftHistories";
@@ -19,7 +19,7 @@ export interface TimingCard {
   /** Rounded to 0.1. */
   geomean: number;
   sigma: number;
-  /** Against DEFAULT_TOTAL_PICKS; null without a usable geomean or spread. */
+  /** The card's own 10th-90th percentile against DEFAULT_TOTAL_PICKS; null under five positions. */
   usual_range: { low: number; high: number } | null;
 }
 
@@ -51,11 +51,11 @@ function roundToTenth(value: number): number {
 function toResult(table: TimingTable): TimingTableResult {
   const cards: TimingCard[] = [...table.cards.entries()]
     .sort(([nameA], [nameB]) => nameA.localeCompare(nameB))
-    .map(([cardName, { geomean, sigma }]) => ({
+    .map(([cardName, { geomean, sigma, range }]) => ({
       card_name: cardName,
       geomean: roundToTenth(geomean),
       sigma,
-      usual_range: usualRange(geomean, sigma, DEFAULT_TOTAL_PICKS),
+      usual_range: range && clipRange(range, DEFAULT_TOTAL_PICKS),
     }));
   return {
     cards,

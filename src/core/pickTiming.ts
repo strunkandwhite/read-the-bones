@@ -12,8 +12,13 @@ export const SPREAD_SHRINK_WEIGHT = 3;
 
 export const DEFAULT_TOTAL_PICKS = 450;
 
-// z-score of the 90th percentile: the "usual range" is the 10th to 90th.
+// z-score of the 90th percentile of the lognormal comparison range.
 const USUAL_RANGE_Z = 1.2816;
+
+/** Fewest recorded positions a card needs before its own range is stated. */
+export const RANGE_MIN_POSITIONS = 5;
+const LOW_QUANTILE = 0.1;
+const HIGH_QUANTILE = 0.9;
 
 /**
  * Error function via Abramowitz & Stegun 7.1.26 (max abs error 1.5e-7),
@@ -112,21 +117,70 @@ export function cardSpread(observations: DraftObservation[], pooledSigma: number
   return Math.sqrt(shrunkVariance);
 }
 
+function weightedQuantile(sorted: { position: number; weight: number }[], quantile: number) {
+  const totalWeight = sorted.reduce((sum, item) => sum + item.weight, 0);
+  let cumulative = 0;
+  for (const item of sorted) {
+    cumulative += item.weight;
+    if (cumulative >= quantile * totalWeight) return item.position;
+  }
+  return sorted[sorted.length - 1].position;
+}
+
 /**
- * The 10th to 90th percentile of when a card is taken, as whole pick
+ * Weighted 10th and 90th percentiles of a card's own recorded pick positions,
+ * unrounded and unclipped. Null under RANGE_MIN_POSITIONS positions.
+ */
+export function pickQuantiles(
+  observations: DraftObservation[]
+): { low: number; high: number } | null {
+  const items = weightedPositions(observations);
+  if (items.length < RANGE_MIN_POSITIONS) return null;
+  const sorted = [...items].sort((a, b) => a.position - b.position);
+  return {
+    low: weightedQuantile(sorted, LOW_QUANTILE),
+    high: weightedQuantile(sorted, HIGH_QUANTILE),
+  };
+}
+
+/** Whole pick positions, clipped to the draft. */
+export function clipRange(
+  range: { low: number; high: number },
+  totalPicks: number
+): { low: number; high: number } {
+  const clip = (position: number) => Math.min(Math.max(Math.round(position), 1), totalPicks);
+  return { low: clip(range.low), high: clip(range.high) };
+}
+
+/**
+ * The usual range the app shows: the card's own 10th to 90th percentile,
+ * as whole pick positions clipped to the draft. Null under five positions.
+ */
+export function empiricalRange(
+  observations: DraftObservation[],
+  totalPicks: number
+): { low: number; high: number } | null {
+  const quantiles = pickQuantiles(observations);
+  return quantiles && clipRange(quantiles, totalPicks);
+}
+
+/**
+ * The 10th to 90th percentile implied by a lognormal fit, as whole pick
  * positions clipped to the draft. Null without a usable geomean or spread.
  */
-export function usualRange(
+export function lognormalRange(
   geomean: number,
   sigma: number,
   totalPicks: number
 ): { low: number; high: number } | null {
   if (sigma <= 0 || geomean <= 0) return null;
-  const clip = (position: number) => Math.min(Math.max(Math.round(position), 1), totalPicks);
-  return {
-    low: clip(geomean * Math.exp(-USUAL_RANGE_Z * sigma)),
-    high: clip(geomean * Math.exp(USUAL_RANGE_Z * sigma)),
-  };
+  return clipRange(
+    {
+      low: geomean * Math.exp(-USUAL_RANGE_Z * sigma),
+      high: geomean * Math.exp(USUAL_RANGE_Z * sigma),
+    },
+    totalPicks
+  );
 }
 
 /**

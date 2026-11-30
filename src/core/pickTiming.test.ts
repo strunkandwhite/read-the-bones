@@ -8,7 +8,10 @@ import {
   normalCdf,
   pickCdf,
   pooledSpread,
-  usualRange,
+  clipRange,
+  empiricalRange,
+  lognormalRange,
+  pickQuantiles,
 } from "./pickTiming";
 
 describe("normalCdf", () => {
@@ -108,16 +111,16 @@ describe("pooledSpread", () => {
   });
 });
 
-describe("usualRange", () => {
+describe("lognormalRange", () => {
   it("is the 10th to 90th percentile, rounded", () => {
-    expect(usualRange(38, 0.37, 450)).toEqual({ low: 24, high: 61 });
+    expect(lognormalRange(38, 0.37, 450)).toEqual({ low: 24, high: 61 });
   });
   it("clips to the draft", () => {
-    expect(usualRange(2, 0.6, 450)!.low).toBe(1);
-    expect(usualRange(430, 0.6, 450)!.high).toBe(450);
+    expect(lognormalRange(2, 0.6, 450)!.low).toBe(1);
+    expect(lognormalRange(430, 0.6, 450)!.high).toBe(450);
   });
   it("is null without a spread", () => {
-    expect(usualRange(38, 0, 450)).toBeNull();
+    expect(lognormalRange(38, 0, 450)).toBeNull();
   });
 });
 
@@ -153,5 +156,49 @@ describe("goneByNextPick", () => {
   it("is null when the seat never picks again or the card has no spread", () => {
     expect(goneByNextPick({ ...base, pick: 30, picksUntilNextTurn: null })).toBeNull();
     expect(goneByNextPick({ ...base, sigma: 0, pick: 30, picksUntilNextTurn: 20 })).toBeNull();
+  });
+});
+
+const obs = (positions: number[]): DraftObservation[] =>
+  positions.map((p) => ({ sessionsAgo: 0, pickPositions: [p], poolSize: 540 }));
+
+describe("pickQuantiles", () => {
+  it("is null under five recorded positions", () => {
+    expect(pickQuantiles(obs([10, 20, 30, 40]))).toBeNull();
+  });
+  it("takes the weighted 10th and 90th percentiles", () => {
+    expect(pickQuantiles(obs([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]))).toEqual({
+      low: 10,
+      high: 90,
+    });
+  });
+  it("counts an unpicked observation at the pool size", () => {
+    const unpicked: DraftObservation = { sessionsAgo: 0, pickPositions: [], poolSize: 540 };
+    const result = pickQuantiles([
+      ...obs([10, 20, 30, 40]),
+      unpicked,
+      unpicked,
+      unpicked,
+      unpicked,
+    ])!;
+    expect(result.high).toBe(540);
+  });
+});
+
+describe("clipRange", () => {
+  it("rounds and clips to the draft", () => {
+    expect(clipRange({ low: 0.4, high: 540 }, 450)).toEqual({ low: 1, high: 450 });
+  });
+});
+
+describe("empiricalRange", () => {
+  it("is the clipped quantiles", () => {
+    expect(empiricalRange(obs([10, 20, 30, 40, 50, 60, 70, 80, 90, 600]), 450)).toEqual({
+      low: 10,
+      high: 90,
+    });
+  });
+  it("is null under five recorded positions", () => {
+    expect(empiricalRange(obs([10, 20]), 450)).toBeNull();
   });
 });

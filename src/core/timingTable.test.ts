@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { DraftHistory } from "./db/queries/stats/draftHistories";
 import { buildTimingTable, cardObservations } from "./timingTable";
 import { pickScore } from "./pickScore";
-import { cardSpread, estimateOverdueHazard, pooledSpread } from "./pickTiming";
+import { cardSpread, estimateOverdueHazard, pickQuantiles, pooledSpread } from "./pickTiming";
 import { cardNameKey } from "./cardNames";
 
 interface DraftOptions {
@@ -101,8 +101,18 @@ describe("cardObservations", () => {
 
   it("numbers sessions across the drafts given, newest first", () => {
     const drafts = [
-      makeDraft({ draftId: "old", draftDate: "2026-01-01", pool: ["Bolt"], picks: [[5, 1, "Bolt"]] }),
-      makeDraft({ draftId: "new", draftDate: "2026-02-01", pool: ["Bolt"], picks: [[6, 1, "Bolt"]] }),
+      makeDraft({
+        draftId: "old",
+        draftDate: "2026-01-01",
+        pool: ["Bolt"],
+        picks: [[5, 1, "Bolt"]],
+      }),
+      makeDraft({
+        draftId: "new",
+        draftDate: "2026-02-01",
+        pool: ["Bolt"],
+        picks: [[6, 1, "Bolt"]],
+      }),
     ];
     const sessions = cardObservations(drafts)
       .get("Bolt")!
@@ -158,9 +168,26 @@ describe("buildTimingTable", () => {
       expect(table.cards.get(name)).toEqual({
         geomean: pickScore(cardObs),
         sigma: cardSpread(cardObs, table.pooledSigma),
+        range: pickQuantiles(cardObs),
       });
     }
     expect(table.cards.size).toBe(3);
+  });
+
+  it("gives a card with five or more positions its quantile range", () => {
+    const drafts = [1, 2, 3, 4, 5, 6].map((day) =>
+      makeDraft({
+        draftId: `d${day}`,
+        draftDate: `2026-01-0${day}`,
+        pool: ["Bolt"],
+        picks: [[day * 5, 1, "Bolt"]],
+      })
+    );
+    const table = buildTimingTable(drafts, new Set());
+    const observations = cardObservations(drafts).get("Bolt")!.observations;
+
+    expect(table.cards.get("Bolt")!.range).toEqual(pickQuantiles(observations));
+    expect(table.cards.get("Bolt")!.range).not.toBeNull();
   });
 
   it("estimates the overdue hazard from complete-record drafts only", () => {
@@ -192,7 +219,12 @@ describe("buildTimingTable", () => {
 
   it("exposes a card that went unpicked through the end of the draft", () => {
     const drafts = [
-      makeDraft({ draftId: "a", pool: ["Bolt", "Swords"], picks: [[10, 1, "Bolt"]], totalPicks: 100 }),
+      makeDraft({
+        draftId: "a",
+        pool: ["Bolt", "Swords"],
+        picks: [[10, 1, "Bolt"]],
+        totalPicks: 100,
+      }),
     ];
     const table = buildTimingTable(drafts, new Set());
     const boltGeomean = table.cards.get("Bolt")!.geomean;
@@ -206,9 +238,7 @@ describe("buildTimingTable", () => {
   });
 
   it("does not expose banned cards", () => {
-    const drafts = [
-      makeDraft({ draftId: "a", pool: ["Bolt"], picks: [], banned: ["Bolt"] }),
-    ];
+    const drafts = [makeDraft({ draftId: "a", pool: ["Bolt"], picks: [], banned: ["Bolt"] })];
     const table = buildTimingTable(drafts, new Set());
     expect(table.cards.size).toBe(0);
     expect(table.overdueHazard).toBe(0);

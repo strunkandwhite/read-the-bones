@@ -7,7 +7,7 @@ import type { CardPick, CardStats } from "./types";
 import { groupBy } from "./utils";
 import { pickScore, type DraftObservation } from "./pickScore";
 import { cardNameKey } from "./cardNames";
-import { cardSpread } from "./pickTiming";
+import { cardSpread, pickQuantiles } from "./pickTiming";
 
 /**
  * Number of buckets for pick distribution histogram.
@@ -61,6 +61,8 @@ function calculateSingleCardStats(
   // two always describe the same drafts.
   const includeSpread = timing !== undefined && timing.pooledSigma > 0 && observations.length > 0;
 
+  const pickRange = timing !== undefined ? pickQuantiles(observations) : null;
+
   // Count unique drafts (times available)
   const uniqueDrafts = new Set(cardPicks.map((p) => p.draftId));
   const timesAvailable = uniqueDrafts.size;
@@ -94,6 +96,7 @@ function calculateSingleCardStats(
     maxCopiesInDraft,
     colors,
     ...(includeSpread && { pickSpread: cardSpread(observations, timing.pooledSigma) }),
+    ...(pickRange && { pickRange }),
   };
 }
 

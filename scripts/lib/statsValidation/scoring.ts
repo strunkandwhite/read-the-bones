@@ -8,7 +8,7 @@ export function rowLogLoss(predicted: number, taken: boolean): number {
 }
 
 export function logLoss(rows: { predicted: number; taken: boolean }[]): number {
-  if (rows.length === 0) return 0;
+  if (rows.length === 0) return NaN;
   let total = 0;
   for (const row of rows) total += rowLogLoss(row.predicted, row.taken);
   return total / rows.length;
