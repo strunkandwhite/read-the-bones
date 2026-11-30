@@ -1178,7 +1178,7 @@ describe("cardStore — fetchTimingModel (dev-only)", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   const timingResponse = {
     cards: [],
-    model: { pooledSigma: 0.4, overdueHazard: 0.03 },
+    model: { pooledSigma: 0.4, overdueHazard: 0.03, maxTotalPicks: 450 },
   };
 
   beforeEach(() => {

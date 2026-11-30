@@ -14,6 +14,7 @@ describe("rangeCoverage", () => {
       ]),
       pooledSigma: 0.2,
       overdueHazard: 0.05,
+      maxTotalPicks: 450,
     };
     const draft = makeDraft({
       pool: new Map([
@@ -62,6 +63,7 @@ describe("rangeCoverage", () => {
       ]),
       pooledSigma: 0.2,
       overdueHazard: 0.05,
+      maxTotalPicks: 450,
     };
     // Long is in all six training drafts, Short only in the first two.
     const trainDraft = (index: number, withShort: boolean) =>

@@ -10,7 +10,13 @@ import type { DraftHistory } from "./db/queries/stats/draftHistories";
 import { cardNameKey } from "./cardNames";
 import { sessionsAgoByDraft } from "./draftSessions";
 import { pickScore, type DraftObservation } from "./pickScore";
-import { cardSpread, estimateOverdueHazard, pickQuantiles, pooledSpread } from "./pickTiming";
+import {
+  DEFAULT_TOTAL_PICKS,
+  cardSpread,
+  estimateOverdueHazard,
+  pickQuantiles,
+  pooledSpread,
+} from "./pickTiming";
 
 export interface CardTiming {
   geomean: number;
@@ -24,6 +30,8 @@ export interface TimingTable {
   cards: Map<string, CardTiming>;
   pooledSigma: number;
   overdueHazard: number;
+  /** The longest of the drafts the table was built from; DEFAULT_TOTAL_PICKS without any. */
+  maxTotalPicks: number;
 }
 
 interface CardInDraft {
@@ -101,7 +109,13 @@ export function buildTimingTable(drafts: DraftHistory[], landNames: Set<string>)
     });
   }
 
-  return { cards, pooledSigma, overdueHazard: overdueHazardFor(drafts, cards) };
+  return {
+    cards,
+    pooledSigma,
+    overdueHazard: overdueHazardFor(drafts, cards),
+    maxTotalPicks:
+      drafts.length > 0 ? Math.max(...drafts.map((draft) => draft.totalPicks)) : DEFAULT_TOTAL_PICKS,
+  };
 }
 
 /**

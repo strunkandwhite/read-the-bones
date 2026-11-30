@@ -32,6 +32,27 @@ describe("baseRate", () => {
     expect(baseRatePredictor(rows)(row({}))).toBeCloseTo(0.25, 10);
   });
 
+  it("keys on the exact round, not the five-round stage", () => {
+    const rows = [
+      ...Array.from({ length: 200 }, (_, index) => row({ round: 1, taken: index < 50 })),
+      ...Array.from({ length: 200 }, (_, index) => row({ round: 2, taken: index < 150 })),
+    ];
+    const predict = baseRatePredictor(rows);
+    expect(predict(row({ round: 1 }))).toBeCloseTo(0.25, 10);
+    expect(predict(row({ round: 2 }))).toBeCloseTo(0.75, 10);
+  });
+
+  it("falls back to the round's stage when the exact round is thin", () => {
+    const rows = [
+      ...Array.from({ length: 200 }, (_, index) => row({ round: 1, taken: index < 50 })),
+      ...Array.from({ length: 10 }, () => row({ round: 3, taken: true })),
+      ...Array.from({ length: 200 }, () => row({ round: 6, taken: false })),
+    ];
+    const predict = baseRatePredictor(rows);
+    expect(predict(row({ round: 3 }))).toBeCloseTo(60 / 210, 10);
+    expect(predict(row({ round: 4 }))).toBeCloseTo(60 / 210, 10);
+  });
+
   it("falls back to the overall rate for a thin bucket", () => {
     const rows = [
       ...Array.from({ length: 200 }, (_, index) => row({ taken: index < 100 })),

@@ -10,6 +10,7 @@ import { pickScore, type DraftObservation } from "../../../pickScore";
 import { DEFAULT_POOL_SIZE } from "../../../types";
 import { statsPhaseFilter } from "../../../draftPhases";
 import { sessionsAgoByDraft } from "../../../draftSessions";
+import { cardNameKey } from "../../../cardNames";
 
 export interface GetCardPickStatsParams {
   card_name: string;
@@ -137,8 +138,10 @@ export async function getCardPickStats(
 
   const bannedInDrafts = new Set<string>();
   for (const row of bannedResult.rows) {
-    const bannedSet = parseBannedCards(row.banned_cards as string | null);
-    if (bannedSet.has(card_name.toLowerCase())) {
+    const bannedKeys = new Set(
+      [...parseBannedCards(row.banned_cards as string | null)].map(cardNameKey)
+    );
+    if (bannedKeys.has(cardNameKey(card_name))) {
       bannedInDrafts.add(row.draft_id as string);
     }
   }

@@ -20,10 +20,10 @@ import { sessionsAgoByDraft } from "../../../draftSessions";
 import { wilsonInterval } from "../../../wilsonInterval";
 import { DEFAULT_POOL_SIZE } from "../../../types";
 import { MIN_SAMPLE_SIZE } from "../../../constants";
-import { clipRange, goneByNextPick } from "../../../pickTiming";
+import { clipRange, goneByNextPick, timingWindow } from "../../../pickTiming";
 import type { CardTiming } from "../../../timingTable";
 import { cardNameKey } from "../../../cardNames";
-import { getTotalPicks, picksUntilNextTurn } from "../../../snakeDraft";
+import { getTotalPicks } from "../../../snakeDraft";
 
 export interface RankAvailableCardsParams {
   draft_id: string;
@@ -57,7 +57,7 @@ export interface RankedCard {
   // Timing fields (dev-only) — present only when include_timing is set.
   /** The card's usual pick range (10th–90th percentile), clipped to the draft. */
   usual_range?: { low: number; high: number } | null;
-  /** Chance the card is gone before the asking seat's next turn. */
+  /** Chance another seat takes the card between timing_pick and the asking seat's following turn. */
   gone_by_next_pick?: number | null;
   /** True when the card is past its usual pick position. */
   overdue?: boolean | null;
@@ -67,7 +67,14 @@ export interface RankAvailableCardsResult {
   draft_id: string;
   before_pick_n: number;
   total_available: number;
-  /** Window to the next turn used (picks). Present only when include_timing is set. */
+  /**
+   * The asking seat's pick the chances are measured from: its next pick, or
+   * the last of a run of back-to-back picks; before_pick_n without a seat.
+   * Null when the seat has no turn after that run. Present only when
+   * include_timing is set.
+   */
+  timing_pick?: number | null;
+  /** Picks from timing_pick until the seat's next turn. Present only when include_timing is set. */
   horizon?: number;
   cards: RankedCard[];
 }
@@ -76,17 +83,22 @@ interface TimingContext {
   timingByKey: Map<string, CardTiming>;
   overdueHazard: number;
   totalPicks: number;
-  /** Picks to the asking seat's next turn; null when it has none or the draft has no seats yet. */
+  /** The pick the chances are measured from; null when the seat has no turn left to wait for. */
+  timingPick: number | null;
+  /** Picks from the timing pick to the seat's next turn; null with no timing pick. */
   picksUntilNextTurn: number | null;
-  /** Window reported as `horizon`: picks until the next turn, or the picks left when there is none. */
+  /** Reported as `horizon`: picks until the next turn, or the picks left when there is none. */
   horizon: number;
 }
 
 /**
  * Assemble what the timing row fields need: the unrounded timing model keyed
- * for tolerant name lookup, and the seat-aware window to the next turn.
- * Returns null when the draft has no metadata row (defensive — available
- * cards for a nonexistent draft already short-circuit earlier).
+ * for tolerant name lookup, and the seat's timing pick and window (the same
+ * timingWindow the card table reads). A draft not yet configured (0 seats or
+ * no picks per player, before its first sync or after a reset) falls back to
+ * the default draft as the card table does. Returns null when the draft has no
+ * metadata row (defensive — available cards for a nonexistent draft already
+ * short-circuit earlier).
  */
 async function buildTimingContext(
   client: Client,
@@ -101,38 +113,35 @@ async function buildTimingContext(
     timingByKey.set(cardNameKey(cardName), timing);
   }
 
-  const snakeOpts = {
-    numSeats: meta.numSeats,
-    picksPerPlayer: meta.picksPerPlayer,
-    doublePickAfterRound: meta.doublePickAfterRound,
-  };
-  const totalPicks = getTotalPicks(meta.numSeats, meta.picksPerPlayer);
+  const draftSettings =
+    meta.numSeats > 0 && meta.picksPerPlayer > 0
+      ? {
+          numSeats: meta.numSeats,
+          picksPerPlayer: meta.picksPerPlayer,
+          doublePickAfterRound: meta.doublePickAfterRound,
+        }
+      : null;
+  const totalPicks = draftSettings
+    ? getTotalPicks(draftSettings.numSeats, draftSettings.picksPerPlayer)
+    : timingTable.maxTotalPicks;
 
   // before_pick_n is the pick ABOUT to be made. The chance a card is gone asks
-  // "if I pass it at before_pick_n, does it survive until I act again?", so
-  // the window runs to the seat's NEXT turn: seat 1 at pick 1 with 10 seats
-  // next acts at pick 20, 19 picks away. Without a seat, any seat acts again
-  // within one full snake turn (2 × numSeats picks).
-  let picksUntilNextTurnValue: number | null;
-  let horizon: number;
-  if (params.seat !== undefined) {
-    picksUntilNextTurnValue = picksUntilNextTurn(params.before_pick_n, params.seat, snakeOpts);
-    horizon = picksUntilNextTurnValue ?? Math.max(totalPicks - params.before_pick_n, 0);
-  } else {
-    picksUntilNextTurnValue = 2 * meta.numSeats;
-    horizon = picksUntilNextTurnValue;
-  }
-  // An unconfigured draft (0 seats) has no turns to wait for.
-  if (picksUntilNextTurnValue !== null && picksUntilNextTurnValue <= 0) {
-    picksUntilNextTurnValue = null;
-  }
+  // "if the seat passes it at its timing pick, does it survive until the seat
+  // acts again?" Seat 1 at pick 1 with 10 seats next acts at pick 20, 19 picks
+  // away. Without a seat, any seat acts again within one full snake turn.
+  const window = timingWindow({
+    currentPick: params.before_pick_n,
+    seat: params.seat ?? null,
+    draft: draftSettings,
+  });
 
   return {
     timingByKey,
     overdueHazard: timingTable.overdueHazard,
     totalPicks,
-    picksUntilNextTurn: picksUntilNextTurnValue,
-    horizon,
+    timingPick: window?.timingPick ?? null,
+    picksUntilNextTurn: window?.picksUntilNextTurn ?? null,
+    horizon: window?.picksUntilNextTurn ?? Math.max(totalPicks - params.before_pick_n, 0),
   };
 }
 
@@ -270,7 +279,10 @@ export async function rankAvailableCards(
 
   const bannedCardsByDraft = new Map<string, Set<string>>();
   for (const row of bannedResult.rows) {
-    bannedCardsByDraft.set(row.draft_id as string, parseBannedCards(row.banned_cards as string));
+    bannedCardsByDraft.set(
+      row.draft_id as string,
+      new Set([...parseBannedCards(row.banned_cards as string)].map(cardNameKey))
+    );
   }
 
   // Step 4: Batch play/win stats
@@ -425,7 +437,7 @@ export async function rankAvailableCards(
     let timesPicked = 0;
 
     for (const [draftId, { cubeSnapshotId }] of drafts) {
-      if (bannedCardsByDraft.get(draftId)?.has(cardName.toLowerCase())) continue;
+      if (bannedCardsByDraft.get(draftId)?.has(cardNameKey(cardName))) continue;
 
       const draftPicks = picks.get(draftId) ?? [];
       timesPicked += draftPicks.length;
@@ -497,7 +509,7 @@ export async function rankAvailableCards(
       const gone =
         timing && !cardIdsWithCopyTaken.has(cardId)
           ? goneByNextPick({
-              pick: params.before_pick_n,
+              pick: timingContext.timingPick ?? params.before_pick_n,
               picksUntilNextTurn: timingContext.picksUntilNextTurn,
               geomean: timing.geomean,
               sigma: timing.sigma,
@@ -517,13 +529,19 @@ export async function rankAvailableCards(
   // Sort
   rankedCards.sort((a, b) => {
     if (sortBy === "gone_by_next_pick") {
-      // Likeliest to be gone first, nulls (and rows computed without timing) last.
+      // Likeliest to be gone first, nulls (and rows computed without timing)
+      // last. Overdue cards share one rate, so ties are common: the card
+      // usually taken earlier comes first, and a card with no score last.
       const aGone = a.gone_by_next_pick ?? null;
       const bGone = b.gone_by_next_pick ?? null;
       if (aGone === null && bGone === null) return a.geomean_pick - b.geomean_pick;
       if (aGone === null) return 1;
       if (bGone === null) return -1;
-      return bGone - aGone;
+      if (aGone !== bGone) return bGone - aGone;
+      if (a.geomean_pick === 0 || b.geomean_pick === 0) {
+        return (a.geomean_pick === 0 ? 1 : 0) - (b.geomean_pick === 0 ? 1 : 0);
+      }
+      return a.geomean_pick - b.geomean_pick;
     }
     if (sortBy === "win_rate") {
       // Higher win rate first, nulls last
@@ -549,6 +567,7 @@ export async function rankAvailableCards(
     cards: rankedCards.slice(0, limit),
   };
   if (timingContext) {
+    result.timing_pick = timingContext.timingPick;
     result.horizon = timingContext.horizon;
   }
   return result;

@@ -9,7 +9,7 @@
 import type { Client } from "@libsql/client";
 import { getClient } from "../../client";
 import { statsPhaseFilter } from "../../../draftPhases";
-import { DEFAULT_TOTAL_PICKS, clipRange } from "../../../pickTiming";
+import { clipRange } from "../../../pickTiming";
 import { buildTimingTable, type TimingTable } from "../../../timingTable";
 import { computeIngestionHash } from "../../sync/domains";
 import { loadDraftHistories } from "./draftHistories";
@@ -19,13 +19,18 @@ export interface TimingCard {
   /** Rounded to 0.1. */
   geomean: number;
   sigma: number;
-  /** The card's own 10th-90th percentile against DEFAULT_TOTAL_PICKS; null under five positions. */
+  /** The card's own 10th-90th percentile, clipped to model.maxTotalPicks; null under five positions. */
   usual_range: { low: number; high: number } | null;
 }
 
 export interface TimingTableResult {
   cards: TimingCard[];
-  model: { pooledSigma: number; overdueHazard: number };
+  model: {
+    pooledSigma: number;
+    overdueHazard: number;
+    /** The longest stats-phase draft the table was built from, in picks. */
+    maxTotalPicks: number;
+  };
 }
 
 interface TimingComputation {
@@ -33,8 +38,10 @@ interface TimingComputation {
   result: TimingTableResult;
 }
 
-// Module-level memo keyed by the ingestion hash of the stats-phase drafts'
-// domain hashes — the table only changes when a draft's synced data does.
+// Module-level memo keyed on every stored input of the table: the stats-phase
+// drafts' domain hashes plus the draft settings those hashes do not cover
+// (date, bans, seats, length, double-pick round, cube snapshot) and the
+// opt-outs, which decide which drafts give unpicked observations.
 let timingCache: { key: string; computation: TimingComputation } | null = null;
 let timingPending: { key: string; promise: Promise<TimingComputation> } | null = null;
 
@@ -55,11 +62,15 @@ function toResult(table: TimingTable): TimingTableResult {
       card_name: cardName,
       geomean: roundToTenth(geomean),
       sigma,
-      usual_range: range && clipRange(range, DEFAULT_TOTAL_PICKS),
+      usual_range: range && clipRange(range, table.maxTotalPicks),
     }));
   return {
     cards,
-    model: { pooledSigma: table.pooledSigma, overdueHazard: table.overdueHazard },
+    model: {
+      pooledSigma: table.pooledSigma,
+      overdueHazard: table.overdueHazard,
+      maxTotalPicks: table.maxTotalPicks,
+    },
   };
 }
 
@@ -72,16 +83,30 @@ async function computeTiming(client: Client): Promise<TimingComputation> {
 async function resolveTiming(): Promise<TimingComputation> {
   const client = await getClient();
   const phaseFilter = statsPhaseFilter("phase");
-  const draftsResult = await client.execute({
-    sql: `SELECT draft_id, draft_date, pool_hash, picks_hash, matches_hash
-          FROM drafts WHERE ${phaseFilter.fragment} ORDER BY draft_id`,
-    args: phaseFilter.args,
-  });
+  const [draftsResult, optOutsResult] = await Promise.all([
+    client.execute({
+      sql: `SELECT draft_id, draft_date, pool_hash, picks_hash, matches_hash, banned_cards,
+                   num_seats, picks_per_player, double_pick_after_round, cube_snapshot_id
+            FROM drafts WHERE ${phaseFilter.fragment} ORDER BY draft_id`,
+      args: phaseFilter.args,
+    }),
+    client.execute("SELECT draft_id, seat FROM privacy_opt_outs ORDER BY draft_id, seat"),
+  ]);
 
-  // Session ordinals derive from draft_date, which computeIngestionHash does
-  // not cover; rows are ordered by draft_id so the join is deterministic.
-  const datesFingerprint = draftsResult.rows
-    .map((row) => `${row.draft_id}:${row.draft_date}`)
+  // Rows are ordered so each fingerprint is deterministic.
+  const settingsFingerprint = JSON.stringify(
+    draftsResult.rows.map((row) => [
+      row.draft_id,
+      row.draft_date,
+      row.banned_cards,
+      row.num_seats,
+      row.picks_per_player,
+      row.double_pick_after_round,
+      row.cube_snapshot_id,
+    ])
+  );
+  const optOutsFingerprint = optOutsResult.rows
+    .map((row) => `${row.draft_id}:${row.seat}`)
     .join(",");
   const cacheKey = `${computeIngestionHash(
     draftsResult.rows as unknown as Array<{
@@ -89,7 +114,7 @@ async function resolveTiming(): Promise<TimingComputation> {
       picks_hash: unknown;
       matches_hash: unknown;
     }>
-  )}|${datesFingerprint}`;
+  )}|${settingsFingerprint}|${optOutsFingerprint}`;
 
   if (timingCache?.key === cacheKey) return timingCache.computation;
   // Share one in-flight computation between concurrent cold callers.

@@ -7,6 +7,7 @@ const table: TimingTable = {
   cards: new Map([["A", { geomean: 20, sigma: 0.5, range: { low: 10, high: 30 } }]]),
   pooledSigma: 0.5,
   overdueHazard: 0.1,
+  maxTotalPicks: 450,
 };
 
 const pod = (id: string, pickN: number | null, overrides = {}) =>

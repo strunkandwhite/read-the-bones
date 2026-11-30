@@ -437,7 +437,7 @@ function buildCubeDisplayData(
 
 /**
  * Pooled ln-pick spread over the selected drafts' picked non-land cards.
- * Lands are excluded the same way the worth model excludes them.
+ * Lands are excluded, as buildTimingTable excludes them from its pooled spread.
  */
 function computePooledSigma(allPicks: CardPick[], scryfallDataMap: Map<string, ScryCard>): number {
   const positionsByCard = new Map<string, number[]>();

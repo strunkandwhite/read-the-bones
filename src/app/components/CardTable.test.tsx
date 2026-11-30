@@ -311,7 +311,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
   beforeEach(() => {
     isLocalClientMock.mockReturnValue(true);
     useCardStore.setState({
-      timingModel: { overdueHazard: OVERDUE_HAZARD },
+      timingModel: { overdueHazard: OVERDUE_HAZARD, maxTotalPicks: 450 },
       timingPickOverride: null,
     });
   });
@@ -329,12 +329,73 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(1, 20, 300));
   });
 
-  it("hides both columns, and the retired ones, off localhost", () => {
+  it("clips ranges to the longest measured draft when no draft is active", () => {
+    useCardStore.setState({ timingModel: { overdueHazard: OVERDUE_HAZARD, maxTotalPicks: 540 } });
+    render(<CardTable cards={cards} />);
+
+    expect(rowText("Late Bloomer")).toContain("150–480");
+  });
+
+  it("measures from the selected seat's next pick when another seat is on the clock", () => {
+    useDraftStore.setState({
+      selectedSeat: 6,
+      board: draftBoard({ numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 }),
+      liveDraftStatus: liveStatus(4),
+    });
+
+    render(<CardTable cards={cards} />);
+
+    // Seat 5 is on the clock at pick 5; seat 6 picks at 6 and again at 15.
+    expect(screen.getByText(/Gone by next pick \(6\)/)).toBeTruthy();
+    expect(document.querySelector("thead")!.textContent).toContain(
+      "between your pick 6 and your following turn"
+    );
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(6, 9, 300));
+    expect(expectedGoneLabel(6, 9, 5)).not.toMatch(/^0%/);
+    expect(rowText("Early Bird")).toContain(expectedGoneLabel(6, 9, 5));
+  });
+
+  it("measures back-to-back picks from the second of the pair", () => {
+    useDraftStore.setState({
+      selectedSeat: 10,
+      board: draftBoard({ numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 }),
+      liveDraftStatus: liveStatus(9),
+    });
+
+    render(<CardTable cards={cards} />);
+
+    // Seat 10 picks 10 and 11 at the snake turn, then next at 30.
+    expect(screen.getByText(/Gone by next pick \(11\)/)).toBeTruthy();
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(11, 19, 300));
+    expect(expectedGoneLabel(11, 19, 5)).not.toMatch(/^0%/);
+    expect(rowText("Early Bird")).toContain(expectedGoneLabel(11, 19, 5));
+  });
+
+  it("applies the seat's timing pick after the pick override", () => {
+    useDraftStore.setState({
+      selectedSeat: 6,
+      board: draftBoard({ numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 }),
+      liveDraftStatus: liveStatus(0),
+    });
+    useCardStore.setState({ timingPickOverride: 5 });
+
+    render(<CardTable cards={cards} />);
+
+    expect(screen.getByText(/Gone by next pick \(6\)/)).toBeTruthy();
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(6, 9, 300));
+  });
+
+  it("hides both timing columns off localhost", () => {
     isLocalClientMock.mockReturnValue(false);
     render(<CardTable cards={cards} />);
 
     expect(screen.queryByText("Usual range")).toBeNull();
     expect(screen.queryByText(/Gone by next pick/)).toBeNull();
+  });
+
+  it("shows no Worth, PVI or Desire column, even on localhost", () => {
+    render(<CardTable cards={cards} />);
+
     expect(screen.queryByText("Worth")).toBeNull();
     expect(screen.queryByText("PVI")).toBeNull();
     expect(screen.queryByText(/Desire/)).toBeNull();

@@ -5,6 +5,7 @@ import {
   getNextPick,
   buildPickMatrix,
   picksUntilNextTurn,
+  timingPickForSeat,
 } from "./snakeDraft";
 
 describe("derivePickSeat", () => {
@@ -390,6 +391,53 @@ describe("picksUntilNextTurn", () => {
       expect(picksUntilNextTurn(24, 4, opts)).toBeNull();
       expect(picksUntilNextTurn(99, 1, opts)).toBeNull();
     });
+  });
+});
+
+describe("timingPickForSeat", () => {
+  const tenSeats = { numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 };
+
+  it("is the current pick when the seat is on the clock for a single pick", () => {
+    expect(timingPickForSeat(5, 5, tenSeats)).toBe(5);
+  });
+
+  it("advances to the seat's next pick when another seat is on the clock", () => {
+    expect(timingPickForSeat(5, 6, tenSeats)).toBe(6);
+    // Seat 4 next picks at 17, on the way back.
+    expect(timingPickForSeat(6, 4, tenSeats)).toBe(17);
+    // Seat 1's next turn is the 20-21 snake-turn pair.
+    expect(timingPickForSeat(2, 1, tenSeats)).toBe(21);
+  });
+
+  it("is the second pick of a snake-turn pair", () => {
+    expect(timingPickForSeat(10, 10, tenSeats)).toBe(11);
+    expect(timingPickForSeat(3, 10, tenSeats)).toBe(11);
+  });
+
+  it("is the last of a run of four across a double-pick snake turn", () => {
+    // Round 26 (reverse doubles) ends with seat 1 at 269-270 and round 27
+    // (forward doubles) opens with seat 1 at 271-272.
+    expect(timingPickForSeat(269, 1, tenSeats)).toBe(272);
+    expect(timingPickForSeat(260, 1, tenSeats)).toBe(272);
+  });
+
+  it("is null when the seat's current-or-next run is its last", () => {
+    // 4 seats, 6 picks: seat 1 picks 16, 17 and 18, then never again.
+    const opts = { numSeats: 4, picksPerPlayer: 6 };
+    expect(timingPickForSeat(16, 1, opts)).toBeNull();
+    expect(timingPickForSeat(14, 1, opts)).toBeNull();
+    expect(timingPickForSeat(18, 1, opts)).toBeNull();
+  });
+
+  it("is null when the current pick is beyond the draft", () => {
+    expect(timingPickForSeat(451, 1, tenSeats)).toBeNull();
+  });
+
+  it("follows a 12-seat draft's own schedule", () => {
+    const twelveSeats = { numSeats: 12, picksPerPlayer: 45 };
+    expect(timingPickForSeat(5, 12, twelveSeats)).toBe(13);
+    expect(timingPickForSeat(5, 7, twelveSeats)).toBe(7);
+    expect(timingPickForSeat(8, 7, twelveSeats)).toBe(18);
   });
 });
 

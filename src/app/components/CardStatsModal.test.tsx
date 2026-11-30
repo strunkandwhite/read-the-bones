@@ -80,6 +80,7 @@ function setupStoreMocks(
     isMyTurn?: boolean;
     partners?: PartnerEntry[];
     cubeCardNames?: string[];
+    bannedCardNames?: string[];
     picks?: { pickN: number; cardName: string }[];
   } = {}
 ) {
@@ -93,6 +94,7 @@ function setupStoreMocks(
     cardData: {
       cards: (overrides.cubeCardNames ?? []).map((cardName) => ({ cardName })),
       cubeCopies: {},
+      bannedCardNames: overrides.bannedCardNames,
     },
   };
 
@@ -473,6 +475,23 @@ describe("CardStatsModal", () => {
       expect(screen.getByText("not in this cube")).toBeTruthy();
     });
 
+    it("marks a partner banned in the active draft rather than available", async () => {
+      await setLocalClient(true);
+      setupStoreMocks({
+        partners,
+        activeDraft: "test-draft",
+        cubeCardNames: ["Chain Lightning", "Brazen Borrower // Petty Theft"],
+        // Banned by its front face only, as drafts usually list it.
+        bannedCardNames: ["Brazen Borrower", "Chain Lightning"],
+        picks: [],
+      });
+
+      render(<CardStatsModal />);
+
+      expect(screen.getAllByText("banned in this draft")).toHaveLength(2);
+      expect(screen.queryByText("available")).toBeNull();
+    });
+
     it("omits the status column with no draft selected", async () => {
       await setLocalClient(true);
       setupStoreMocks({ partners });
@@ -502,7 +521,7 @@ describe("CardStatsModal", () => {
       expect(screen.queryByText("Played with")).toBeNull();
     });
 
-    it("no longer renders the Worth Model block", async () => {
+    it("shows no Worth Model or Desire by Pick block, even on localhost", async () => {
       await setLocalClient(true);
       setupStoreMocks({ partners });
 

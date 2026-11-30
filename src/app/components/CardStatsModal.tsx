@@ -32,6 +32,7 @@ export function CardStatsModal() {
   const cardPartners = useCardStore((s) => s.cardPartners);
   const cubeCards = useCardStore((s) => s.cardData.cards);
   const cubeCopies = useCardStore((s) => s.cardData.cubeCopies);
+  const bannedCardNames = useCardStore((s) => s.cardData.bannedCardNames);
 
   // Draft store
   const activeDraft = useDraftStore((s) => s.activeDraft);
@@ -57,9 +58,9 @@ export function CardStatsModal() {
   const partnerStatuses = useMemo(
     () =>
       activeDraft && Array.isArray(board?.picks)
-        ? partnerStatusesFor(cardPartners, cubeCards, cubeCopies, board!.picks)
+        ? partnerStatusesFor(cardPartners, cubeCards, cubeCopies, bannedCardNames, board!.picks)
         : null,
-    [activeDraft, board, cardPartners, cubeCards, cubeCopies]
+    [activeDraft, board, cardPartners, cubeCards, cubeCopies, bannedCardNames]
   );
 
   const scryfallImageUrl = useMemo(() => getImageUrl(selectedCard), [selectedCard]);
@@ -278,16 +279,18 @@ function aggregateByDate(history: StatsData["pick_history"]): DraftScore[] {
 
 /**
  * Where each partner stands in the active draft: in the card table or not,
- * and if so whether every copy has been taken (and at which pick). Names are
- * matched by cardNameKey because deck rows, the table and picks can differ in
- * case or double-faced naming.
+ * banned, and otherwise whether every copy has been taken (and at which pick).
+ * Names are matched by cardNameKey because deck rows, the table, bans and
+ * picks can differ in case or double-faced naming.
  */
 function partnerStatusesFor(
   partners: PartnerEntry[],
   cubeCards: { cardName: string }[],
   cubeCopies: Record<string, number>,
+  bannedCardNames: string[] | undefined,
   picks: { pickN: number; cardName: string }[]
 ): Map<string, string> {
+  const bannedKeys = new Set((bannedCardNames ?? []).map(cardNameKey));
   const copiesByKey = new Map<string, number>();
   for (const { cardName } of cubeCards) {
     copiesByKey.set(cardNameKey(cardName), cubeCopies[cardName] ?? 1);
@@ -304,6 +307,7 @@ function partnerStatusesFor(
     const copies = copiesByKey.get(key);
     const takenAt = picksByKey.get(key) ?? [];
     if (copies === undefined) statuses.set(key, "not in this cube");
+    else if (bannedKeys.has(key)) statuses.set(key, "banned in this draft");
     else if (takenAt.length >= copies) statuses.set(key, `taken, pick ${Math.max(...takenAt)}`);
     else statuses.set(key, "available");
   }

@@ -109,6 +109,30 @@ export function picksUntilNextTurn(
 }
 
 /**
+ * The pick a seat's wheel odds are measured from: the last pick of its
+ * current-or-next run of consecutive own picks. A seat on the clock for one
+ * pick is measured from the current pick; a seat waiting for its turn, from
+ * its next pick; a seat with back-to-back picks (a snake turn, or the double-
+ * pick rounds) chooses them together, so from the last of the run. Null when
+ * the seat has no pick at or after currentPickN, or no turn after that run.
+ */
+export function timingPickForSeat(
+  currentPickN: number,
+  seat: number,
+  opts: DerivePickSeatOptions
+): number | null {
+  const total = getTotalPicks(opts.numSeats, opts.picksPerPlayer);
+  const ownsPick = (pickN: number) => derivePickSeat(pickN, opts).seat === seat;
+
+  let timingPick = Math.max(currentPickN, 1);
+  while (timingPick <= total && !ownsPick(timingPick)) timingPick++;
+  if (timingPick > total) return null;
+  while (timingPick + 1 <= total && ownsPick(timingPick + 1)) timingPick++;
+
+  return picksUntilNextTurn(timingPick, seat, opts) === null ? null : timingPick;
+}
+
+/**
  * Build the full pick matrix: for each round, the ordered list of seats.
  * Used by the draft board to render the grid.
  */

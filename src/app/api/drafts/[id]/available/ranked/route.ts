@@ -3,7 +3,7 @@ import * as queries from "@/core/db/queries";
 import { intParam, requiredIntParam } from "@/app/api/_utils";
 import { withApiErrors } from "@/app/api/_lib/withApiErrors";
 
-// Timing fields (usual_range, gone_by_next_pick, overdue, seat horizons)
+// Timing fields (usual_range, gone_by_next_pick, overdue, timing_pick, horizon)
 // are only available in non-production environments. Using an env check
 // rather than trusting the client-supplied Host header, which can be spoofed
 // and also appears in server/CDN logs when used for auth decisions.

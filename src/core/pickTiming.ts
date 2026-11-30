@@ -5,7 +5,9 @@
  * Model reference: docs/superpowers/specs/2026-11-30-pick-timing-board-design.md
  */
 
+import { DEFAULT_NUM_SEATS } from "./constants";
 import { weightedPositions, type DraftObservation } from "./pickScore";
+import { picksUntilNextTurn, timingPickForSeat, type DerivePickSeatOptions } from "./snakeDraft";
 
 /** Weight of the pooled spread when shrinking a card's own spread toward it. */
 export const SPREAD_SHRINK_WEIGHT = 3;
@@ -227,4 +229,29 @@ export function goneByNextPick(input: {
     ? 1 - Math.pow(1 - overdueHazard, window)
     : danger(pick, window, geomean, sigma);
   return { probability, overdue };
+}
+
+/**
+ * The pick gone-by-next-pick is measured from, and how many picks pass from
+ * it until the seat acts again. With a seat in a configured draft that is the
+ * seat's timing pick (timingPickForSeat); null when the seat has no turn left
+ * to wait for. Without a seat, or without a configured draft, it is the
+ * current pick and a window of two snake turns of the draft (or of the default
+ * draft). The card table and the ranked endpoint both read their window here.
+ */
+export function timingWindow(input: {
+  currentPick: number;
+  seat: number | null;
+  draft: DerivePickSeatOptions | null;
+}): { timingPick: number; picksUntilNextTurn: number } | null {
+  const { currentPick, seat, draft } = input;
+  if (draft === null || seat === null) {
+    return {
+      timingPick: currentPick,
+      picksUntilNextTurn: 2 * (draft?.numSeats ?? DEFAULT_NUM_SEATS),
+    };
+  }
+  const timingPick = timingPickForSeat(currentPick, seat, draft);
+  if (timingPick === null) return null;
+  return { timingPick, picksUntilNextTurn: picksUntilNextTurn(timingPick, seat, draft)! };
 }

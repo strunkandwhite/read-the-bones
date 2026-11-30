@@ -12,6 +12,7 @@ import {
   empiricalRange,
   lognormalRange,
   pickQuantiles,
+  timingWindow,
 } from "./pickTiming";
 
 describe("normalCdf", () => {
@@ -150,12 +151,64 @@ describe("goneByNextPick", () => {
     expect(result.overdue).toBe(true);
     expect(result.probability).toBeCloseTo(1 - Math.pow(1 - 0.0085, 19), 10);
   });
+  it("is overdue from the pick equal to the geomean, and not one pick before", () => {
+    const atGeomean = goneByNextPick({ ...base, pick: 38, picksUntilNextTurn: 20 })!;
+    expect(atGeomean.overdue).toBe(true);
+    expect(atGeomean.probability).toBeCloseTo(1 - Math.pow(1 - 0.0085, 19), 10);
+
+    const justBefore = goneByNextPick({ ...base, pick: 37, picksUntilNextTurn: 20 })!;
+    expect(justBefore.overdue).toBe(false);
+    expect(justBefore.probability).toBeCloseTo(danger(37, 19, 38, 0.37), 10);
+  });
   it("is 0 for back-to-back picks", () => {
     expect(goneByNextPick({ ...base, pick: 30, picksUntilNextTurn: 1 })!.probability).toBe(0);
   });
   it("is null when the seat never picks again or the card has no spread", () => {
     expect(goneByNextPick({ ...base, pick: 30, picksUntilNextTurn: null })).toBeNull();
     expect(goneByNextPick({ ...base, sigma: 0, pick: 30, picksUntilNextTurn: 20 })).toBeNull();
+  });
+});
+
+describe("timingWindow", () => {
+  const draft = { numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 };
+
+  it("measures from the current pick for the seat on the clock", () => {
+    expect(timingWindow({ currentPick: 5, seat: 5, draft })).toEqual({
+      timingPick: 5,
+      picksUntilNextTurn: 11,
+    });
+  });
+
+  it("measures from the seat's own next pick when another seat is on the clock", () => {
+    expect(timingWindow({ currentPick: 5, seat: 6, draft })).toEqual({
+      timingPick: 6,
+      picksUntilNextTurn: 9,
+    });
+  });
+
+  it("measures from the second pick of a back-to-back pair", () => {
+    expect(timingWindow({ currentPick: 10, seat: 10, draft })).toEqual({
+      timingPick: 11,
+      picksUntilNextTurn: 19,
+    });
+  });
+
+  it("is null when the seat has no turn after its current-or-next run", () => {
+    expect(timingWindow({ currentPick: 16, seat: 1, draft: { numSeats: 4, picksPerPlayer: 6 } })).toBeNull();
+  });
+
+  it("uses two snake turns from the current pick without a seat", () => {
+    expect(timingWindow({ currentPick: 7, seat: null, draft })).toEqual({
+      timingPick: 7,
+      picksUntilNextTurn: 20,
+    });
+  });
+
+  it("uses two snake turns of the default draft without a configured draft, seat or not", () => {
+    expect(timingWindow({ currentPick: 1, seat: 3, draft: null })).toEqual({
+      timingPick: 1,
+      picksUntilNextTurn: 20,
+    });
   });
 });
 

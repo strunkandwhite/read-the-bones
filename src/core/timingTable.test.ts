@@ -148,6 +148,15 @@ describe("buildTimingTable", () => {
     ];
   }
 
+  it("records the longest draft it was built from, or the default draft without any", () => {
+    const drafts = [
+      makeDraft({ draftId: "ten", pool: ["Bolt"], picks: [], totalPicks: 450 }),
+      makeDraft({ draftId: "twelve", pool: ["Bolt"], picks: [], totalPicks: 540 }),
+    ];
+    expect(buildTimingTable(drafts, new Set()).maxTotalPicks).toBe(540);
+    expect(buildTimingTable([], new Set()).maxTotalPicks).toBe(450);
+  });
+
   it("excludes lands from the pooled spread", () => {
     const drafts = spellDrafts();
     const table = buildTimingTable(drafts, new Set(["Island"]));

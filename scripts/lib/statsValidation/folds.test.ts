@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFolds } from "./folds";
+import { buildFolds, newestCompleteRecordSession, type Fold } from "./folds";
 import { makeDraft } from "./testFixtures";
 
 describe("buildFolds", () => {
@@ -31,5 +31,46 @@ describe("buildFolds", () => {
       makeDraft({ draftId: `m${month}`, draftDate: `2026-0${month}-01` })
     );
     expect(buildFolds(drafts).every((fold) => !fold.scored)).toBe(true);
+  });
+});
+
+describe("newestCompleteRecordSession", () => {
+  function fold(sessionDate: string, optedOutSeatsByPod: number[][]): Fold {
+    return {
+      sessionDate,
+      train: [],
+      targets: optedOutSeatsByPod.map((optedOutSeats, pod) =>
+        makeDraft({
+          draftId: `${sessionDate}-${pod}`,
+          draftDate: sessionDate,
+          optedOutSeats: new Set(optedOutSeats),
+        })
+      ),
+      scored: true,
+    };
+  }
+
+  it("is the newest scored session when it has a complete-record pod", () => {
+    expect(
+      newestCompleteRecordSession([fold("2026-01-01", [[]]), fold("2026-02-01", [[3], []])])
+    ).toEqual({ sessionDate: "2026-02-01", skipped: [] });
+  });
+
+  it("skips newer sessions in which every pod has a redacted seat, and names them", () => {
+    expect(
+      newestCompleteRecordSession([
+        fold("2026-01-01", [[]]),
+        fold("2026-02-01", [[2], [5]]),
+        fold("2026-03-01", [[1]]),
+      ])
+    ).toEqual({ sessionDate: "2026-01-01", skipped: ["2026-03-01", "2026-02-01"] });
+  });
+
+  it("is null when no scored session has a complete-record pod", () => {
+    expect(newestCompleteRecordSession([fold("2026-01-01", [[4]])])).toEqual({
+      sessionDate: null,
+      skipped: ["2026-01-01"],
+    });
+    expect(newestCompleteRecordSession([])).toEqual({ sessionDate: null, skipped: [] });
   });
 });

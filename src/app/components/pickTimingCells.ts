@@ -1,9 +1,9 @@
 import { goneByNextPick } from "@/core/pickTiming";
 
 export interface TimingContext {
-  /** The pick the table is evaluated at. */
+  /** The pick the chances are measured from: the selected seat's timing pick, else the current pick. */
   pick: number;
-  /** From the selected seat; 2 × numSeats when no seat is selected. Null when the seat never picks again. */
+  /** From `pick` to the seat's next turn; 2 × numSeats with no seat. Null when the seat has no turn left. */
   picksUntilNextTurn: number | null;
   totalPicks: number;
   overdueHazard: number;

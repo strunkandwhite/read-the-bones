@@ -14,7 +14,7 @@ const timingTableFixture: TimingTableResult = {
       usual_range: { low: 6, high: 26 },
     },
   ],
-  model: { pooledSigma: 0.7, overdueHazard: 0.2 },
+  model: { pooledSigma: 0.7, overdueHazard: 0.2, maxTotalPicks: 540 },
 };
 
 describe("GET /api/cards/timing", () => {

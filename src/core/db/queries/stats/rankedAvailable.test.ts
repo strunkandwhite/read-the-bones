@@ -22,8 +22,9 @@ import {
   insertMatch,
   insertPrivacyOptOut,
 } from "../../__tests__/testDb";
-import { danger } from "../../../pickTiming";
+import { danger, timingWindow } from "../../../pickTiming";
 import { derivePickSeat } from "../../../snakeDraft";
+import { goneCell } from "@/app/components/pickTimingCells";
 import type { CardTiming, TimingTable } from "../../../timingTable";
 
 // rankAvailableCards calls getClient() internally — redirect to the memdb.
@@ -62,6 +63,7 @@ function timingTableFixture(): TimingTable {
     ]),
     pooledSigma: SIGMA,
     overdueHazard: OVERDUE_HAZARD,
+    maxTotalPicks: 450,
   };
 }
 
@@ -154,16 +156,16 @@ describe("rankAvailableCards timing extensions", () => {
 
     const result = await rankAvailableCards({
       draft_id: "d1",
-      before_pick_n: 30,
+      before_pick_n: 21,
       seat: 1,
       include_timing: true,
     });
 
-    // Seat 1 at pick 30 next acts at pick 40: window 9. Alpha (geo 5) is long
+    // Seat 1 at pick 21 next acts at pick 40: window 18. Alpha (geo 5) is long
     // overdue, so the measured hazard applies rather than the lognormal.
     const alpha = findCard(result, "Alpha");
     expect(alpha.overdue).toBe(true);
-    expect(alpha.gone_by_next_pick).toBeCloseTo(1 - Math.pow(1 - OVERDUE_HAZARD, 9), 10);
+    expect(alpha.gone_by_next_pick).toBeCloseTo(1 - Math.pow(1 - OVERDUE_HAZARD, 18), 10);
   });
 
   describe("window to the next turn", () => {
@@ -178,6 +180,94 @@ describe("rankAvailableCards timing extensions", () => {
       });
 
       expect(result.horizon).toBe(19);
+      expect(result.timing_pick).toBe(1);
+    });
+
+    it("measures from the seat's own next pick when another seat is on the clock", async () => {
+      await seedDraft();
+
+      // Seat 5 is on the clock at pick 5; seat 6 picks at 6 and next at 15.
+      const result = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 5,
+        seat: 6,
+        include_timing: true,
+      });
+
+      expect(result.timing_pick).toBe(6);
+      expect(result.horizon).toBe(9);
+      const gamma = findCard(result, "Gamma");
+      expect(gamma.gone_by_next_pick).toBeGreaterThan(0);
+      expect(gamma.gone_by_next_pick).toBeCloseTo(danger(6, 8, 30, SIGMA), 10);
+      expect(findCard(result, "Beta").gone_by_next_pick).toBeGreaterThan(0);
+    });
+
+    it("gives the card table's number for the same card, seat and draft state", async () => {
+      await seedDraft();
+
+      const result = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 5,
+        seat: 6,
+        include_timing: true,
+      });
+
+      // The card table builds its context from the same window and passes the
+      // card's geomean and spread to the same cell function.
+      const window = timingWindow({
+        currentPick: 5,
+        seat: 6,
+        draft: { numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: null },
+      })!;
+      const tableCell = goneCell({ weightedGeomean: 30, pickSpread: SIGMA }, false, {
+        pick: window.timingPick,
+        picksUntilNextTurn: window.picksUntilNextTurn,
+        totalPicks: 450,
+        overdueHazard: OVERDUE_HAZARD,
+      });
+      expect(findCard(result, "Gamma").gone_by_next_pick).toBe(tableCell.value);
+    });
+
+    it("measures back-to-back picks from the second of the pair", async () => {
+      await seedDraft();
+
+      // Seat 10 picks 10 and 11 at the snake turn, then next at 30.
+      for (const beforePickN of [10, 3]) {
+        const result = await rankAvailableCards({
+          draft_id: "d1",
+          before_pick_n: beforePickN,
+          seat: 10,
+          include_timing: true,
+        });
+
+        expect(result.timing_pick).toBe(11);
+        expect(result.horizon).toBe(19);
+        const gamma = findCard(result, "Gamma");
+        expect(gamma.gone_by_next_pick).toBeGreaterThan(0);
+        expect(gamma.gone_by_next_pick).toBeCloseTo(danger(11, 18, 30, SIGMA), 10);
+      }
+    });
+
+    it("judges overdue at the timing pick: overdue from the geomean, not one pick before", async () => {
+      await seedDraft();
+
+      const atGeomean = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 5,
+        seat: 5,
+        include_timing: true,
+      });
+      expect(atGeomean.timing_pick).toBe(5);
+      expect(findCard(atGeomean, "Alpha").overdue).toBe(true);
+
+      const justBefore = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 4,
+        seat: 4,
+        include_timing: true,
+      });
+      expect(justBefore.timing_pick).toBe(4);
+      expect(findCard(justBefore, "Alpha").overdue).toBe(false);
     });
 
     it("uses the draft's own seat count for the seat's window", async () => {
@@ -214,6 +304,7 @@ describe("rankAvailableCards timing extensions", () => {
       });
 
       expect(result.horizon).toBe(450 - lastPick);
+      expect(result.timing_pick).toBeNull();
       for (const card of result.cards) {
         expect(card.gone_by_next_pick).toBeNull();
         expect(card.overdue).toBeNull();
@@ -255,11 +346,31 @@ describe("rankAvailableCards timing extensions", () => {
       });
 
       expect(result.horizon).toBe(20);
+      expect(result.timing_pick).toBe(7);
       expect(findCard(result, "Gamma").gone_by_next_pick).toBeCloseTo(danger(7, 19, 30, SIGMA), 10);
     });
 
-    it("gives no chance for a draft with no seats yet", async () => {
+    it("falls back to the default draft, as the card table does, for a draft with no seats yet", async () => {
       await seedDraft(0);
+
+      const result = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 1,
+        seat: 3,
+        include_timing: true,
+      });
+
+      expect(findCard(result, "Alpha").usual_range).toEqual({ low: 2, high: 10 });
+      expect(result.timing_pick).toBe(1);
+      expect(result.horizon).toBe(20);
+      expect(findCard(result, "Gamma").gone_by_next_pick).toBeCloseTo(danger(1, 19, 30, SIGMA), 10);
+    });
+
+    it("clips an unconfigured draft's ranges to the longest draft the timing table measured", async () => {
+      await seedDraft(0);
+      const fixture = timingTableFixture();
+      fixture.cards.set("Alpha", makeTiming({ geomean: 5, range: { low: 2.2, high: 500 } }));
+      vi.mocked(getTimingModel).mockResolvedValue({ ...fixture, maxTotalPicks: 540 });
 
       const result = await rankAvailableCards({
         draft_id: "d1",
@@ -267,10 +378,7 @@ describe("rankAvailableCards timing extensions", () => {
         include_timing: true,
       });
 
-      for (const card of result.cards) {
-        expect(card.gone_by_next_pick).toBeNull();
-        expect(card.overdue).toBeNull();
-      }
+      expect(findCard(result, "Alpha").usual_range).toEqual({ low: 2, high: 500 });
     });
   });
 
@@ -290,6 +398,43 @@ describe("rankAvailableCards timing extensions", () => {
       const names = result.cards.map((card) => card.card_name);
       expect(names.slice(0, 3)).toEqual(["Alpha", "Gamma", "Beta"]);
       expect(names.slice(3).sort()).toEqual(["Delta", "Nully"]);
+    });
+
+    it("breaks ties by geomean_pick, earliest first, with unscored cards last", async () => {
+      // The ranked draft is in progress, so only "history" scores the cards:
+      // Gamma at 1, Beta at 2. Alpha is not in that cube and has no score.
+      await insertCard(db, 1, "Alpha");
+      await insertCard(db, 2, "Beta");
+      await insertCard(db, 3, "Gamma");
+      await insertCard(db, 4, "Delta");
+      await insertCubeSnapshot(db, 1);
+      await insertCubeSnapshot(db, 2);
+      for (const cardId of [1, 2, 3, 4]) await insertCubeCard(db, 1, cardId);
+      for (const cardId of [2, 3]) await insertCubeCard(db, 2, cardId);
+      await insertDraft(db, "d1", { phase: "drafting", cubeSnapshotId: 1 });
+      await insertDraft(db, "history", { phase: "complete", cubeSnapshotId: 2 });
+      await insertPickEvent(db, "history", 1, 1, 3);
+      await insertPickEvent(db, "history", 2, 2, 2);
+
+      // At pick 101 every card in the timing table is overdue, so all three
+      // share one measured rate.
+      const result = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 101,
+        seat: 1,
+        sort_by: "gone_by_next_pick",
+        include_timing: true,
+      });
+
+      const [first, second, third, fourth] = result.cards;
+      expect(first.gone_by_next_pick).toBe(third.gone_by_next_pick);
+      expect([first, second, third, fourth].map((card) => card.card_name)).toEqual([
+        "Gamma",
+        "Beta",
+        "Alpha",
+        "Delta",
+      ]);
+      expect(third.geomean_pick).toBe(0);
     });
   });
 });
@@ -351,6 +496,26 @@ describe("rankAvailableCards — pick-score inputs", () => {
     const result = await rankAvailableCards({ draft_id: "live", before_pick_n: 1 });
 
     expect(findCard(result, "Alpha").geomean_pick).toBeCloseTo(7, 1);
+  });
+
+  it("gives a double-faced card no observation from a draft that banned it by its front face", async () => {
+    await insertCubeSnapshot(db, 1);
+    await insertCard(db, 1, "Brazen Borrower // Petty Theft");
+    await insertCard(db, 2, "Filler");
+    await insertCubeCard(db, 1, 1);
+    await insertCubeCard(db, 1, 2);
+    await insertDraft(db, "live", { phase: "drafting", cubeSnapshotId: 1 });
+    await insertDraft(db, "plain", { date: "2026-03-01", cubeSnapshotId: 1 });
+    await insertDraft(db, "banned", {
+      date: "2026-02-01",
+      cubeSnapshotId: 1,
+      bannedCards: ["Brazen Borrower"],
+    });
+    await insertPickEvent(db, "plain", 4, 1, 1);
+
+    const result = await rankAvailableCards({ draft_id: "live", before_pick_n: 1 });
+
+    expect(findCard(result, "Brazen Borrower // Petty Theft").geomean_pick).toBeCloseTo(4, 1);
   });
 
   it("gives a card no observation from a draft in which it was banned", async () => {

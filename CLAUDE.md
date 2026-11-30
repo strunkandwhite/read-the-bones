@@ -40,7 +40,7 @@ scripts/          # CLI tools: sync, draft-create, draft-create-live, draft-star
                   # draft-reset, decklists, decklists-integrity, import-recovered-decks, redact-opted-out,
                   # backfill-scryfall, backfill-hashes, export-card-csv, merge-dfc-cards, screenshot, stats-validate
   lib/            # Shared script helpers (cliFlags, deckMatching, deleteDraft, slugify)
-    statsValidation/  # Walk-forward session report pieces for stats-validate (folds, scoring, forecast, movers, leads)
+    statsValidation/  # Walk-forward session report pieces for stats-validate: one module per measure or input (folds, rows, base rate, scoring, range coverage, forecast, movers, leads, deck outcomes)
 ```
 
 ## Key Commands
@@ -133,7 +133,7 @@ The app exposes REST API routes under `/api/` for querying draft data. All route
 | `/api/drafts/[id]` | Get draft details (includes banned cards) | — |
 | `/api/drafts/[id]/picks` | Get pick events | `seat`, `pick_n_min`, `pick_n_max`, `card_name` |
 | `/api/drafts/[id]/available` | Cards available at a pick. Response: `{ cards: [{ card_name, remaining_qty }] }` | `before_pick_n` (required), `color`, `type_contains` |
-| `/api/drafts/[id]/available/ranked` | Ranked available cards | `before_pick_n` (required), `color`, `type_contains`, `deck_colors`, `limit`, `sort_by` (`geomean_pick`, `win_rate`, `play_rate`). Dev-only: `seat` (1-indexed; measures the window to that seat's next turn) and `sort_by=gone_by_next_pick` add `usual_range`, `gone_by_next_pick` and `overdue` to each card; both are rejected with 400 in production. |
+| `/api/drafts/[id]/available/ranked` | Ranked available cards | `before_pick_n` (required), `color`, `type_contains`, `deck_colors`, `limit`, `sort_by` (`geomean_pick`, `win_rate`, `play_rate`). Dev-only: `seat` (1-indexed) and `sort_by=gone_by_next_pick` add `usual_range`, `gone_by_next_pick` and `overdue` to each card, plus top-level `timing_pick` and `horizon`; both are rejected with 400 in production. With `seat`, `timing_pick` is the seat's pick the odds are measured from — its next pick at or after `before_pick_n`, or the last of a run of back-to-back picks (null when the seat has no turn after it) — and `horizon` is the picks from there to the seat's following turn. `before_pick_n` still decides which cards are available. Ties in the `gone_by_next_pick` sort go to the lower `geomean_pick` (unscored cards last). |
 | `/api/drafts/[id]/standings` | Match standings | — |
 | `/api/drafts/[id]/pool` | Full draft pool | `include_draft_results`, `include_card_details`, `group_by`, `color`, `type_contains`, `name_contains` |
 | `/api/drafts/[id]/deck` | Decklist for a seat | `seat` (required) |
@@ -165,7 +165,7 @@ The app exposes REST API routes under `/api/` for querying draft data. All route
 - `/api/sync-status` — Returns current sync lock state
 
 **Dev-only routes** (404 in production via `NODE_ENV !== "production"` — never reachable on the deployed site):
-- `/api/cards/timing` — Pick-timing table plus model (`pooledSigma`, `overdueHazard`). Memoized in `stats/timing.ts` on the stats-phase drafts' domain hashes and dates.
+- `/api/cards/timing` — Pick-timing table plus model (`pooledSigma`, `overdueHazard`, `maxTotalPicks` — the longest stats-phase draft, which every `usual_range` is clipped to). Memoized in `stats/timing.ts` on the stats-phase drafts' domain hashes, the draft settings those hashes miss (date, bans, seats, length, double-pick round, cube snapshot) and the opt-outs.
 - `/api/cards/partners?card_name=` — The cards a card is most often played with, beyond color. Memoized in `queries/partners.ts` on a deck-hash fingerprint.
 - `/api/cards/win-stats` — Bulk decklist win rates (the GPWR column). Memoized in `winStats.ts` on a fingerprint of `deck_hashes` plus a `match_events` aggregate — deliberately *not* the ingestion hash, which includes `picks_hash` and would invalidate on every pick.
 
@@ -267,7 +267,7 @@ Search is debounced (500ms) and runs locally against cached card data. Server-si
 - **Deck builder:** Per-seat deck building panel with drag-and-drop, maindeck/sideboard zones, save status indicator, and shareable deck snapshots via `/api/deck`. Live drafts persist WIP decks server-side (seat token auth); sheet drafts persist locally in the browser (localStorage, keyed by draft + seat) with an "Add to Deck Builder" button replacing Float. The maindeck splits into a creature row and a non-creature row over the same mana-value columns, with a single full-height lands column beside them; the row is stored in the column key (`nc-` prefix), so a card the user moves stays where they put it. The sideboard is not split. The maindeck header shows a local-only "Off-color cards" count.
 - **Shared decks:** Immutable deck snapshots stored in the `decks` table (kind = 'snapshot'), accessible via short URLs.
 - **Seat selection:** View picks and deck data for individual seats within a draft.
-- **Pick timing (local-only):** The card table's "Usual range" column is the card's measured 10th–90th percentile pick positions (none under five recorded positions); "Gone by next pick" is the modeled chance the card is gone before the asking seat's next turn, and the card is flagged overdue once the current pick reaches its geomean. The stats modal adds a "Played with" list. `pnpm stats:validate` tests these predictions against later sessions.
+- **Pick timing (local-only):** The card table's "Usual range" column is the card's measured 10th–90th percentile pick positions (none under five recorded positions); "Gone by next pick (N)" is the modeled chance another seat takes the card between the selected seat's pick N and its following turn, where N is the seat's next pick or the last of a run of back-to-back picks (`timingPickForSeat` in `snakeDraft.ts`; the ranked endpoint uses the same window). The card is flagged overdue once pick N reaches its geomean. With no seat selected the window is two snake turns from the current pick; with no configured draft, ranges clip to the longest measured draft. The stats modal adds a "Played with" list. `pnpm stats:validate` tests these predictions against later sessions.
 - **Decklist win rate:** Dev-only data (disabled in production via `NODE_ENV !== "production"`) showing actual win rates in the card stats modal.
 - **Live drafts:** Run rotisserie drafts in-app with snake order, pick queues, and auto-pick cascades. Created via `pnpm draft:create-live`, managed via seat tokens for player identity. Draft board modal shows pick matrix, standings, and match reporting.
 - **Head-to-head match matrix:** Interactive grid in the draft board showing all pairwise results with inline editing and OMW%/OGW% tiebreaker columns in standings. Standings sort by match wins → OMW% → OGW% → head-to-head (two-way ties only; larger tied groups can be cyclic and keep sorted order).

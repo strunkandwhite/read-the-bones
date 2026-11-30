@@ -9,6 +9,7 @@ function tableFor(...names: string[]): TimingTable {
     cards: new Map(names.map((name) => [name, { geomean: 10, sigma: 0.5, range: null }])),
     pooledSigma: 0.5,
     overdueHazard: 0.05,
+    maxTotalPicks: 450,
   };
 }
 

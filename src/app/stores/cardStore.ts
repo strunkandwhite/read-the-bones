@@ -140,9 +140,11 @@ export type CardStatsData = {
   color_pair_breakdown: Array<{ colorPair: string; percentage: number; deckCount: number }>;
 };
 
-// The one fit parameter the table reads from /api/cards/timing.
+// What the table reads from /api/cards/timing's model.
 interface TimingModelSummary {
   overdueHazard: number;
+  /** The longest measured draft: where ranges clip when no draft is configured. */
+  maxTotalPicks: number;
 }
 
 interface DraftListItem {

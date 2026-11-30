@@ -34,3 +34,23 @@ export function buildFolds(drafts: DraftHistory[]): Fold[] {
   }
   return folds;
 }
+
+/**
+ * The session the newest-session gates score: the newest of the given scored
+ * folds with at least one complete-record pod (no opted-out seat), since only
+ * those pods give gated rows. `skipped` names newer sessions passed over for
+ * having none, newest first. Null when no fold has a complete-record pod.
+ */
+export function newestCompleteRecordSession(scoredFolds: Fold[]): {
+  sessionDate: string | null;
+  skipped: string[];
+} {
+  const skipped: string[] = [];
+  for (const fold of [...scoredFolds].reverse()) {
+    if (fold.targets.some((draft) => draft.optedOutSeats.size === 0)) {
+      return { sessionDate: fold.sessionDate, skipped };
+    }
+    skipped.push(fold.sessionDate);
+  }
+  return { sessionDate: null, skipped };
+}

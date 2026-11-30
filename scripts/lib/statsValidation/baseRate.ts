@@ -14,32 +14,40 @@ export function stageBucket(round: number): number {
   return Math.ceil(round / 5);
 }
 
-function bucketKey(row: WheelRow): string {
+function roundKey(row: WheelRow): string {
+  return `${row.round}:${windowBucket(row.window)}`;
+}
+
+function stageKey(row: WheelRow): string {
   return `${stageBucket(row.round)}:${windowBucket(row.window)}`;
 }
 
+function countBy(rows: WheelRow[], key: (row: WheelRow) => string) {
+  const totals = new Map<string, { rows: number; taken: number }>();
+  for (const row of rows) {
+    const bucket = totals.get(key(row)) ?? { rows: 0, taken: 0 };
+    bucket.rows++;
+    if (row.taken) bucket.taken++;
+    totals.set(key(row), bucket);
+  }
+  return totals;
+}
+
 /**
- * The card-blind comparison: the take rate of earlier rows at the same draft
- * stage and window length. Thin buckets fall back to the overall earlier rate.
+ * The card-blind comparison: the take rate of earlier rows in the same round
+ * with a similar window length. A thin round falls back to its five-round
+ * stage, and a thin stage to the overall earlier rate.
  */
 export function baseRatePredictor(earlierRows: WheelRow[]): (row: WheelRow) => number {
-  const totals = new Map<string, { rows: number; taken: number }>();
-  let takenOverall = 0;
-  for (const row of earlierRows) {
-    const key = bucketKey(row);
-    const bucket = totals.get(key) ?? { rows: 0, taken: 0 };
-    bucket.rows++;
-    if (row.taken) {
-      bucket.taken++;
-      takenOverall++;
-    }
-    totals.set(key, bucket);
-  }
+  const byRound = countBy(earlierRows, roundKey);
+  const byStage = countBy(earlierRows, stageKey);
+  const takenOverall = earlierRows.filter((row) => row.taken).length;
   const overallRate = earlierRows.length > 0 ? takenOverall / earlierRows.length : 0.5;
 
   return (row) => {
-    const bucket = totals.get(bucketKey(row));
-    if (!bucket || bucket.rows < MIN_BUCKET_ROWS) return overallRate;
-    return bucket.taken / bucket.rows;
+    for (const bucket of [byRound.get(roundKey(row)), byStage.get(stageKey(row))]) {
+      if (bucket && bucket.rows >= MIN_BUCKET_ROWS) return bucket.taken / bucket.rows;
+    }
+    return overallRate;
   };
 }

@@ -292,3 +292,23 @@ describe("getCardPickStats — opted-out seats", () => {
     expect(stats!.weighted_geomean).toBeCloseTo(12, 1);
   });
 });
+
+describe("getCardPickStats — bans", () => {
+  it("gives a double-faced card no observation from a draft that banned it by its front face", async () => {
+    await insertCard(db, 1, "Brazen Borrower // Petty Theft");
+    await insertCubeSnapshot(db, 1);
+    await insertCubeCard(db, 1, 1, 540);
+    await insertDraft(db, "plain", { date: "2026-08-01", cubeSnapshotId: 1 });
+    await insertDraft(db, "banned", {
+      date: "2026-07-01",
+      cubeSnapshotId: 1,
+      bannedCards: ["Brazen Borrower"],
+    });
+    await insertPickEvent(db, "plain", 12, 1, 1);
+
+    const stats = await getCardPickStats(db, { card_name: "Brazen Borrower // Petty Theft" });
+
+    expect(stats!.drafts_seen).toBe(1);
+    expect(stats!.weighted_geomean).toBeCloseTo(12, 1);
+  });
+});

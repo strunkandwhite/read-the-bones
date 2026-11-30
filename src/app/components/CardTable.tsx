@@ -24,9 +24,8 @@ import { useCardStore } from "../stores/cardStore";
 import { useDraftStore } from "../stores/draftStore";
 import { useCardStatuses } from "../stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
-import { clipRange, DEFAULT_TOTAL_PICKS } from "@/core/pickTiming";
-import { DEFAULT_NUM_SEATS } from "@/core/constants";
-import { getTotalPicks, picksUntilNextTurn } from "@/core/snakeDraft";
+import { clipRange, DEFAULT_TOTAL_PICKS, timingWindow } from "@/core/pickTiming";
+import { getTotalPicks } from "@/core/snakeDraft";
 import { formatUsualRange, goneCell, type TimingContext } from "./pickTimingCells";
 
 export interface CardTableProps {
@@ -45,9 +44,21 @@ Weighting factors:
 
 const USUAL_RANGE_EXPLANATION = `Where this card normally gets picked: the 10th to 90th percentile of the pick positions it has gone at, so about four times in five it goes inside this range. Clipped to the draft's size. "—" = too few picks to say.`;
 
-const GONE_EXPLANATION = `The measured chance someone else takes this card before your next pick, evaluated at the pick in the header: the live draft's current pick, or pick 1 when no draft is in progress. Uses your selected seat's real window (two snake turns with no seat selected).
+const GONE_LABELS_EXPLANATION = `"(overdue)" = the card is already past where it usually goes, so the estimate is the cube-wide rate at which overdue cards get taken. "—" = no spread to measure, the first copy is already gone, or your seat has no further turn.`;
 
-"(overdue)" = the card is already past where it usually goes, so the estimate is the cube-wide rate at which overdue cards get taken. "—" = no spread to measure, the first copy is already gone, or your seat has no further pick.`;
+/**
+ * What the gone column measures, for the header tooltip. `timingPick` is the
+ * pick in the header; null when the selected seat has no turn left to wait for.
+ */
+function goneExplanation(timingPick: number | null, measuredForSeat: boolean): string {
+  if (timingPick === null) {
+    return `Your seat has no turn after its current or next pick, so nothing can be measured.\n\n${GONE_LABELS_EXPLANATION}`;
+  }
+  const measured = measuredForSeat
+    ? `The measured chance another seat takes this card between your pick ${timingPick} and your following turn. Pick ${timingPick} is your next pick, or the last of a run of back-to-back picks, since you choose those together. If it is not your turn yet, the card can also be taken before your pick ${timingPick} comes; that is not counted here.`
+    : `The measured chance this card is taken within two snake turns of pick ${timingPick}: the draft's current pick, or pick 1 when no draft is in progress. Select a seat in a draft to measure it from your own next pick.`;
+  return `${measured}\n\n${GONE_LABELS_EXPLANATION}`;
+}
 
 export function CardTable({ cards, onCardClick }: CardTableProps) {
   useSlowRenderTracking("card_table");
@@ -58,15 +69,17 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   const currentCubeCopies = useCardStore((s) => s.cardData).cubeCopies;
   const takenCardNames = useCardStore((s) => s.takenCardNamesSet);
   const takenCardCounts = useCardStore((s) => s.takenCardCounts);
+  const isLocal = useMemo(() => isLocalClient(), []);
   const seatCardNames = useCardStore((s) => s.seatCardNames);
   const timingModel = useCardStore((s) => s.timingModel);
   const board = useDraftStore((s) => s.board);
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
 
-  // Gone-by-next-pick is state-dependent: evaluated at the live draft's current
-  // pick while drafting, at pick 1 (a draft-start priority board) otherwise.
-  // The dev-only settings override wins over both when set.
+  // Gone-by-next-pick is state-dependent: it starts from the live draft's
+  // current pick while drafting, pick 1 (a draft-start priority board)
+  // otherwise, and the dev-only settings override wins over both. With a
+  // seat selected it is then measured from that seat's timing pick.
   //
   // board.picks.length is not a reliable pick count once ingest-time
   // redaction is live: opted-out seats' picks are never stored, so the
@@ -84,8 +97,8 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   // The window comes from the active draft's own settings: pods differ in
   // seat count and length. A draft that has not been configured yet (a sheet
   // draft before its first sync, or one just reset) stores 0 seats and no
-  // picks per player; it falls back to the defaults like no draft at all.
-  // With no seat selected the window is two snake turns.
+  // picks per player; it falls back to the default draft like no draft at
+  // all, and its ranges clip to the longest draft the timing table measured.
   const draftSettings =
     board && board.numSeats > 0 && board.picksPerPlayer > 0
       ? {
@@ -96,29 +109,46 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
       : null;
   const totalPicks = draftSettings
     ? getTotalPicks(draftSettings.numSeats, draftSettings.picksPerPlayer)
-    : DEFAULT_TOTAL_PICKS;
+    : (timingModel?.maxTotalPicks ?? DEFAULT_TOTAL_PICKS);
+  const seatWindow = useMemo(
+    () => timingWindow({ currentPick, seat: selectedSeat, draft: draftSettings }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- draftSettings is rebuilt each render from board; its fields are the real inputs
+    [currentPick, selectedSeat, board?.numSeats, board?.picksPerPlayer, board?.doublePickAfterRound]
+  );
+  const timingPick = seatWindow?.timingPick ?? null;
+  const goneHeaderExplanation = goneExplanation(
+    timingPick,
+    selectedSeat !== null && draftSettings !== null
+  );
   const timingContext: TimingContext | null = useMemo(() => {
     if (timingModel === null) return null;
-    const untilNextTurn =
-      draftSettings && selectedSeat !== null
-        ? picksUntilNextTurn(currentPick, selectedSeat, draftSettings)
-        : 2 * (draftSettings?.numSeats ?? DEFAULT_NUM_SEATS);
     return {
-      pick: currentPick,
-      picksUntilNextTurn: untilNextTurn !== null && untilNextTurn > 0 ? untilNextTurn : null,
+      pick: seatWindow?.timingPick ?? currentPick,
+      picksUntilNextTurn: seatWindow?.picksUntilNextTurn ?? null,
       totalPicks,
       overdueHazard: timingModel.overdueHazard,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- draftSettings is rebuilt each render from board; its fields are the real inputs
-  }, [
-    timingModel,
-    board?.numSeats,
-    board?.picksPerPlayer,
-    board?.doublePickAfterRound,
-    selectedSeat,
-    currentPick,
-    totalPicks,
-  ]);
+  }, [timingModel, seatWindow, currentPick, totalPicks]);
+
+  // Only whether a copy has been taken matters here, and the store rebuilds
+  // takenCardCounts on every search or filter change. Keying on the taken
+  // names keeps the gone column from rebuilding unless a card is actually
+  // taken, and off localhost, where the column does not exist, never.
+  const takenNamesKey = useMemo(
+    () =>
+      isLocal && takenCardCounts
+        ? [...takenCardCounts]
+            .filter(([, count]) => count > 0)
+            .map(([name]) => name)
+            .sort()
+            .join("\n")
+        : "",
+    [isLocal, takenCardCounts]
+  );
+  const takenCardNamesForTiming = useMemo(
+    () => new Set(takenNamesKey === "" ? [] : takenNamesKey.split("\n")),
+    [takenNamesKey]
+  );
 
   const [sorting, setSorting] = useState<SortingState>([{ id: "pickScore", desc: false }]);
 
@@ -195,8 +225,8 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   // dependency that rebuilds the columns and busts the row value caches.
   const goneFor = useCallback(
     (card: EnrichedCardStats) =>
-      goneCell(card, (takenCardCounts?.get(card.cardName) ?? 0) > 0, timingContext),
-    [takenCardCounts, timingContext]
+      goneCell(card, takenCardNamesForTiming.has(card.cardName), timingContext),
+    [takenCardNamesForTiming, timingContext]
   );
 
   const columns = useMemo(
@@ -277,7 +307,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
           },
         }
       ),
-      ...(isLocalClient()
+      ...(isLocal
         ? [
             columnHelper.accessor(
               (row) => (row.pickRange ? clipRange(row.pickRange, totalPicks).low : undefined),
@@ -306,8 +336,8 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
               sortUndefined: "last",
               header: () => (
                 <span className="inline-flex items-center">
-                  Gone by next pick ({currentPick})
-                  <InfoTooltip align="right" text={GONE_EXPLANATION} />
+                  {timingPick === null ? "Gone by next pick" : `Gone by next pick (${timingPick})`}
+                  <InfoTooltip align="right" text={goneHeaderExplanation} />
                 </span>
               ),
               cell: ({ row }) => (
@@ -319,7 +349,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
           ]
         : []),
     ],
-    [currentCubeCopies, currentPick, totalPicks, goneFor]
+    [currentCubeCopies, isLocal, timingPick, goneHeaderExplanation, totalPicks, goneFor]
   );
 
   const filteredData = useMemo(() => {

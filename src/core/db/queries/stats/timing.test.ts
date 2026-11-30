@@ -7,6 +7,7 @@ import {
   insertCubeCard,
   insertDraft,
   insertPickEvent,
+  insertPrivacyOptOut,
 } from "../../__tests__/testDb";
 
 vi.mock("../../client", () => ({
@@ -67,7 +68,7 @@ describe("getTimingTable", () => {
     expect(alpha.usual_range!.low).toBeLessThanOrEqual(alpha.usual_range!.high);
   });
 
-  it("clips usual_range to the default draft length", async () => {
+  it("clips usual_range to the longest stats-phase draft, and reports that length", async () => {
     await insertCard(db, 3, "Gamma Ray", { scryfallJson: { type_line: "Instant" } });
     await insertCubeCard(db, 1, 3);
     for (let index = 3; index <= 7; index++) {
@@ -79,10 +80,25 @@ describe("getTimingTable", () => {
       await insertPickEvent(db, `u${index}`, 500, 1, 3);
     }
 
-    const result = await getTimingTable();
+    const tenSeatsOnly = await getTimingTable();
+    expect(tenSeatsOnly.model.maxTotalPicks).toBe(450);
+    expect(tenSeatsOnly.cards.find((card) => card.card_name === "Gamma Ray")!.usual_range!.high).toBe(
+      450
+    );
 
-    const gamma = result.cards.find((card) => card.card_name === "Gamma Ray")!;
-    expect(gamma.usual_range!.high).toBe(450);
+    await insertDraft(db, "twelve", {
+      date: "2026-04-01",
+      phase: "complete",
+      numSeats: 12,
+      cubeSnapshotId: 1,
+    });
+    await insertPickEvent(db, "twelve", 500, 1, 3);
+
+    const withTwelveSeats = await getTimingTable();
+    expect(withTwelveSeats.model.maxTotalPicks).toBe(540);
+    expect(
+      withTwelveSeats.cards.find((card) => card.card_name === "Gamma Ray")!.usual_range!.high
+    ).toBe(500);
   });
 
   it("gives no usual_range to a card with under five positions", async () => {
@@ -99,7 +115,8 @@ describe("getTimingTable", () => {
     const second = await getTimingTable();
 
     expect(second).toBe(first);
-    expect(executeSpy).toHaveBeenCalledTimes(1);
+    // Only the two fingerprint reads: draft settings and opt-outs.
+    expect(executeSpy).toHaveBeenCalledTimes(2);
   });
 
   it("recomputes when a stats-phase draft's picks hash changes", async () => {
@@ -110,6 +127,40 @@ describe("getTimingTable", () => {
 
     expect(second).not.toBe(first);
     expect(second).toEqual(first);
+  });
+
+  it("recomputes when a stats-phase draft's bans change", async () => {
+    const first = await getTimingTable();
+    await db.execute({
+      sql: `UPDATE drafts SET banned_cards = '["Alpha Strike"]' WHERE draft_id = 'd1'`,
+    });
+
+    const second = await getTimingTable();
+
+    expect(second).not.toBe(first);
+    expect(second).not.toEqual(first);
+  });
+
+  it("recomputes when a seat opts out", async () => {
+    const first = await getTimingTable();
+    await insertPrivacyOptOut(db, "d1", 3);
+
+    const second = await getTimingTable();
+
+    expect(second).not.toBe(first);
+  });
+
+  it("recomputes when a draft's seat count, length or cube changes", async () => {
+    for (const update of [
+      "UPDATE drafts SET num_seats = 8 WHERE draft_id = 'd1'",
+      "UPDATE drafts SET picks_per_player = 40 WHERE draft_id = 'd1'",
+      "UPDATE drafts SET double_pick_after_round = 20 WHERE draft_id = 'd1'",
+      "UPDATE drafts SET cube_snapshot_id = 2 WHERE draft_id = 'd1'",
+    ]) {
+      const before = await getTimingTable();
+      await db.execute(update);
+      expect(await getTimingTable(), update).not.toBe(before);
+    }
   });
 
   it("shares one in-flight computation between concurrent callers", async () => {

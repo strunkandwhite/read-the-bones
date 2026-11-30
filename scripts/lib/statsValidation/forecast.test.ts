@@ -10,6 +10,7 @@ const tableOf = (geomeans: Record<string, number>): TimingTable => ({
   ),
   pooledSigma: 0.5,
   overdueHazard: 0.1,
+  maxTotalPicks: 450,
 });
 
 describe("forecastScores", () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/core/getCards", () => ({
@@ -36,6 +36,21 @@ describe("GET /api/cards", () => {
       activeDraft: "active-1",
       poolAsOfDraft: "pool-1",
       includeTiming: true,
+    });
+  });
+
+  describe("timing gate", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("asks getCards for no timing fields in production", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+
+      const req = new NextRequest(new URL("http://localhost:3000/api/cards?drafts=draft-1"));
+      await GET(req);
+
+      expect(getCards).toHaveBeenCalledWith(expect.objectContaining({ includeTiming: false }));
     });
   });
 
