@@ -164,8 +164,8 @@ export function PageClient({
 
   return (
     <div className="min-h-dvh bg-zinc-50 dark:bg-zinc-950">
-      {/* Localhost shows the extra worth-model columns (Worth, PVI, Desire),
-          which need more width than the production column set. */}
+      {/* Localhost shows the extra pick-timing columns (Usual range, Gone by
+          next pick), which need more width than the production column set. */}
       <div
         className={`mx-auto px-4 pt-4 pb-0 sm:px-6 lg:px-8 ${
           isLocalView ? "max-w-[100rem]" : "max-w-7xl"

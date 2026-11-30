@@ -21,16 +21,12 @@ import { getCards } from "../src/core/getCards";
 import { getClient, type Client } from "../src/core/db/client";
 import { getAllCardWinStats } from "../src/core/db/queries/winStats";
 import { getTimingTable, type TimingCard } from "../src/core/db/queries/stats/timing";
-import {
-  loadDraftHistories,
-  type DraftHistory,
-} from "../src/core/db/queries/stats/draftHistories";
+import { loadDraftHistories } from "../src/core/db/queries/stats/draftHistories";
 import { transformScryfallJson } from "../src/core/db/queries/helpers";
 import { loadEnv } from "../src/core/db/ingest/utils";
 import { cardNameKey } from "../src/core/cardNames";
 import { normalizeColorIdentity } from "../src/core/manaColors";
-import { pickScore, type DraftObservation } from "../src/core/pickScore";
-import { sessionsAgoByDraft } from "../src/core/draftSessions";
+import { buildTimingTable } from "../src/core/timingTable";
 import { ciMarginPct } from "../src/core/wilsonInterval";
 import type { ScryCard } from "../src/core/types";
 
@@ -72,13 +68,18 @@ async function main() {
 
   // P# comes from getCards where it can, because that is the number the card
   // table shows. Cards it does not score (cut from the cube) fall back to the
-  // same score computed from the stats-phase drafts' pools.
+  // timing table, which applies the same ban and opted-out-draft rules.
   const tablePickScore = new Map(
     cards
       .filter((card) => isFinite(card.weightedGeomean))
       .map((card) => [card.cardName, card.weightedGeomean])
   );
-  const historyPickScore = pickScoresFromHistories(histories.drafts);
+  const timingTable = buildTimingTable(histories.drafts, histories.landNames);
+  const timingPickScore = new Map(
+    [...timingTable.cards]
+      .filter(([, timing]) => timing.geomean > 0)
+      .map(([name, timing]) => [name, timing.geomean])
+  );
 
   const currentCubeNames = new Set(Object.keys(cubeCopies));
   const universe = new Set(currentCubeNames);
@@ -92,7 +93,7 @@ async function main() {
     .map((cardName) => ({
       cardName,
       inCurrentCube: currentCubeNames.has(cardName),
-      pickScore: tablePickScore.get(cardName) ?? historyPickScore.get(cardName) ?? null,
+      pickScore: tablePickScore.get(cardName) ?? timingPickScore.get(cardName) ?? null,
     }))
     .sort(
       (a, b) =>
@@ -129,43 +130,6 @@ async function main() {
   console.log(
     `Wrote ${rows.length} cards to ${outputPath} ` +
       `(${inCube} in the current cube, ${rows.length - inCube} cut)`
-  );
-}
-
-/**
- * Pick score for every card in a stats-phase draft's pool, computed the way
- * getCards does: a draft that banned the card contributes nothing.
- */
-function pickScoresFromHistories(drafts: DraftHistory[]): Map<string, number> {
-  const sessionsAgo = sessionsAgoByDraft(drafts);
-
-  const picksByDraftAndCard = new Map<string, Map<string, number[]>>();
-  for (const draft of drafts) {
-    const byCard = new Map<string, number[]>();
-    for (const pick of draft.picks) {
-      const positions = byCard.get(pick.cardName) ?? [];
-      positions.push(pick.pickN);
-      byCard.set(pick.cardName, positions);
-    }
-    picksByDraftAndCard.set(draft.draftId, byCard);
-  }
-
-  const observationsByCard = new Map<string, DraftObservation[]>();
-  for (const draft of drafts) {
-    for (const cardName of draft.pool.keys()) {
-      if (draft.bannedCardKeys.has(cardNameKey(cardName))) continue;
-      const observations = observationsByCard.get(cardName) ?? [];
-      observations.push({
-        sessionsAgo: sessionsAgo.get(draft.draftId)!,
-        pickPositions: picksByDraftAndCard.get(draft.draftId)?.get(cardName) ?? [],
-        poolSize: draft.poolSize,
-      });
-      observationsByCard.set(cardName, observations);
-    }
-  }
-
-  return new Map(
-    [...observationsByCard].map(([cardName, observations]) => [cardName, pickScore(observations)])
   );
 }
 
