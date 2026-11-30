@@ -15,21 +15,9 @@ import { ColorPills } from "./ManaSymbols";
 import type { DraftScore } from "@/core/types";
 
 import type { CardStatus } from "@/core/cardStatus";
-import type { WorthCard } from "@/core/worthModel";
 import { ciMarginPct } from "@/core/wilsonInterval";
-import { WORTH_EXPLANATION, PVI_EXPLANATION, DESIRE_EXPLANATION } from "./CardTable";
-import { formatSignedPercent, formatSignedZ } from "./worthFormat";
-import { InfoTooltip } from "./InfoTooltip";
-import {
-  desireAt,
-  desireIndex,
-  formatDesireIndex,
-  maxAbsWorth,
-  DEFAULT_TOTAL_PICKS,
-} from "./desireCurve";
-import { DesireCurveChart } from "./DesireCurveChart";
-
-const GAMES_EXPLANATION = `Games played by decks that maindecked this card, across stats-eligible drafts — the sample behind Worth and PVI.`;
+import { cardNameKey } from "@/core/cardNames";
+import type { PartnerEntry } from "@/core/partners";
 
 // Minimum duration (ms) to show the disabled state after a queue/pick/float action,
 // so the UI change is perceptible even if the server responds instantly.
@@ -41,36 +29,14 @@ export function CardStatsModal() {
   const clearSelectedCard = useCardStore((s) => s.clearSelectedCard);
   const data = useCardStore((s) => s.cardStatsDetail);
   const loading = useCardStore((s) => s.cardStatsLoading);
-  const worthCard = useCardStore((s) =>
-    s.selectedCard ? s.worthCards.get(s.selectedCard) : undefined
-  );
-  const worthModel = useCardStore((s) => s.worthModel);
-  const worthCards = useCardStore((s) => s.worthCards);
-  // Desire-index denominator: the cube's largest |worth| (see desireCurve.ts).
-  const worthScale = useMemo(() => maxAbsWorth(worthCards.values()), [worthCards]);
+  const cardPartners = useCardStore((s) => s.cardPartners);
+  const cubeCards = useCardStore((s) => s.cardData.cards);
+  const cubeCopies = useCardStore((s) => s.cardData.cubeCopies);
 
   // Draft store
   const activeDraft = useDraftStore((s) => s.activeDraft);
   const board = useDraftStore((s) => s.board);
-  const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
   const boardPhase = board?.phase;
-
-  // Desire is evaluated at the live draft's current pick while drafting,
-  // at pick 1 (draft-start view) otherwise — mirrors the CardTable column,
-  // including the dev-only settings override.
-  //
-  // board.picks.length undercounts once ingest-time redaction is live
-  // (opted-out seats' picks are never stored, leaving gaps in pick_n).
-  // latestPickN (MAX(pick_n), robust to gaps) is the correct source;
-  // board.picks.length is only a fallback for the moment board is
-  // populated before liveDraftStatus (both come from the same /live
-  // response, so in practice they never diverge).
-  const timingPickOverride = useCardStore((s) => s.timingPickOverride);
-  const isDrafting = boardPhase === "drafting" && Array.isArray(board?.picks);
-  const currentPick =
-    timingPickOverride ??
-    (isDrafting ? (liveDraftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
-  const totalPicks = board ? board.numSeats * board.picksPerPlayer : DEFAULT_TOTAL_PICKS;
 
   // Live store
   const isMyTurn = useLiveStore((s) => s.isMyTurn);
@@ -87,6 +53,14 @@ export function CardStatsModal() {
   const isOpen = !!selectedCard;
   const isLocal = useMemo(() => isLocalClient(), []);
   const isLiveDraft = !!activeDraft && boardPhase === "drafting";
+
+  const partnerStatuses = useMemo(
+    () =>
+      activeDraft && Array.isArray(board?.picks)
+        ? partnerStatusesFor(cardPartners, cubeCards, cubeCopies, board!.picks)
+        : null,
+    [activeDraft, board, cardPartners, cubeCards, cubeCopies]
+  );
 
   const scryfallImageUrl = useMemo(() => getImageUrl(selectedCard), [selectedCard]);
 
@@ -244,11 +218,8 @@ export function CardStatsModal() {
               <StatsContent
                 data={data}
                 isLocal={isLocal}
-                worthCard={worthCard}
-                worthModel={worthModel}
-                worthScale={worthScale}
-                currentPick={currentPick}
-                totalPicks={totalPicks}
+                partners={isLocal ? cardPartners : []}
+                partnerStatuses={partnerStatuses}
               />
             ) : null}
           </div>
@@ -305,6 +276,40 @@ function aggregateByDate(history: StatsData["pick_history"]): DraftScore[] {
   return result;
 }
 
+/**
+ * Where each partner stands in the active draft: in the card table or not,
+ * and if so whether every copy has been taken (and at which pick). Names are
+ * matched by cardNameKey because deck rows, the table and picks can differ in
+ * case or double-faced naming.
+ */
+function partnerStatusesFor(
+  partners: PartnerEntry[],
+  cubeCards: { cardName: string }[],
+  cubeCopies: Record<string, number>,
+  picks: { pickN: number; cardName: string }[]
+): Map<string, string> {
+  const copiesByKey = new Map<string, number>();
+  for (const { cardName } of cubeCards) {
+    copiesByKey.set(cardNameKey(cardName), cubeCopies[cardName] ?? 1);
+  }
+  const picksByKey = new Map<string, number[]>();
+  for (const { cardName, pickN } of picks) {
+    const key = cardNameKey(cardName);
+    picksByKey.set(key, [...(picksByKey.get(key) ?? []), pickN]);
+  }
+
+  const statuses = new Map<string, string>();
+  for (const { cardName } of partners) {
+    const key = cardNameKey(cardName);
+    const copies = copiesByKey.get(key);
+    const takenAt = picksByKey.get(key) ?? [];
+    if (copies === undefined) statuses.set(key, "not in this cube");
+    else if (takenAt.length >= copies) statuses.set(key, `taken, pick ${Math.max(...takenAt)}`);
+    else statuses.set(key, "available");
+  }
+  return statuses;
+}
+
 // --- Stats content ---
 
 type StatsData = CardStatsData;
@@ -312,19 +317,13 @@ type StatsData = CardStatsData;
 function StatsContent({
   data,
   isLocal,
-  worthCard,
-  worthModel,
-  worthScale,
-  currentPick,
-  totalPicks,
+  partners,
+  partnerStatuses,
 }: {
   data: StatsData;
   isLocal?: boolean;
-  worthCard?: WorthCard;
-  worthModel?: { sigma: number } | null;
-  worthScale: number;
-  currentPick: number;
-  totalPicks: number;
+  partners: PartnerEntry[];
+  partnerStatuses: Map<string, string> | null;
 }) {
   const { pick, wins, pick_history, pick_distribution, times_banned, color_pair_breakdown } = data;
 
@@ -350,65 +349,24 @@ function StatsContent({
         )}
       </div>
 
-      {/* Worth model (dev-only) */}
-      {isLocal && worthCard && (
+      {partners.length > 0 && (
         <div>
-          <div className="mb-1.5 text-xs font-medium text-zinc-400">Worth Model</div>
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <StatRow
-              label="Worth"
-              value={worthCard.worth != null ? formatSignedPercent(worthCard.worth) : "—"}
-              annotation={worthCard.prior_only ? "prior only" : undefined}
-              tooltip={WORTH_EXPLANATION}
-            />
-            <StatRow
-              label="PVI"
-              value={worthCard.pvi != null ? formatSignedZ(worthCard.pvi) : "—"}
-              tooltip={PVI_EXPLANATION}
-              tooltipAlign="right"
-            />
-            <StatRow label="Games" value={String(worthCard.games)} tooltip={GAMES_EXPLANATION} />
-            {worthModel &&
-              worthModel.sigma > 0 &&
-              worthScale > 0 &&
-              worthCard.worth != null &&
-              worthCard.geomean != null && (
-                <StatRow
-                  label="Desire"
-                  value={formatDesireIndex(
-                    desireIndex(
-                      desireAt(currentPick, {
-                        worth: worthCard.worth,
-                        geomean: worthCard.geomean,
-                        sigma: worthModel.sigma,
-                      }),
-                      worthScale
-                    )!
-                  )}
-                  annotation={`at pick ${currentPick}`}
-                  tooltip={DESIRE_EXPLANATION}
-                />
-              )}
-          </div>
-          {worthModel &&
-            worthModel.sigma > 0 &&
-            worthScale > 0 &&
-            worthCard.worth != null &&
-            worthCard.geomean != null && (
-              <div className="mt-3">
-                <div className="mb-1.5 text-xs font-medium text-zinc-400">Desire by Pick</div>
-                <DesireCurveChart
-                  inputs={{
-                    worth: worthCard.worth,
-                    geomean: worthCard.geomean,
-                    sigma: worthModel.sigma,
-                  }}
-                  worthScale={worthScale}
-                  totalPicks={totalPicks}
-                  currentPick={currentPick}
-                />
-              </div>
-            )}
+          <div className="mb-1.5 text-xs font-medium text-zinc-400">Played with</div>
+          <ul className="space-y-1 text-sm">
+            {partners.map((partner) => (
+              <li key={partner.cardName} className="flex items-baseline gap-3">
+                <span className="min-w-0 flex-1 truncate text-white">{partner.cardName}</span>
+                <span className="text-zinc-400">
+                  {partner.decksTogether} of {partner.decksWithCard}
+                </span>
+                {partnerStatuses && (
+                  <span className="w-28 text-right text-xs text-zinc-500">
+                    {partnerStatuses.get(cardNameKey(partner.cardName))}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -452,21 +410,14 @@ function StatRow({
   label,
   value,
   annotation,
-  tooltip,
-  tooltipAlign,
 }: {
   label: string;
   value: string;
   annotation?: string;
-  tooltip?: string;
-  tooltipAlign?: "left" | "right";
 }) {
   return (
     <div>
-      <div className="inline-flex items-center text-xs text-zinc-400">
-        {label}
-        {tooltip && <InfoTooltip text={tooltip} align={tooltipAlign} />}
-      </div>
+      <div className="text-xs text-zinc-400">{label}</div>
       <div className="font-medium text-white">
         {value}
         {annotation && (

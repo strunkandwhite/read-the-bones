@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { CardStatsModal } from "./CardStatsModal";
-import type { WorthCard } from "@/core/worthModel";
+import type { PartnerEntry } from "@/core/partners";
 import { useCardStore } from "@/app/stores/cardStore";
 import { useDraftStore } from "@/app/stores/draftStore";
 import { useLiveStore } from "@/app/stores/liveStore";
@@ -69,26 +69,6 @@ const mockCardStatsData = {
   color_pair_breakdown: [{ colorPair: "RW", percentage: 55, deckCount: 3 }],
 };
 
-const mockWorthCard: WorthCard = {
-  card_name: "Lightning Bolt",
-  colors: "R",
-  is_land: false,
-  in_current_cube: true,
-  geomean: 4.2,
-  games: 33,
-  wins: 20,
-  losses: 13,
-  wr: 0.606,
-  se: 0.085,
-  delta: 0.05,
-  expected: 0.003,
-  pvi: 1.63,
-  worth: 0.047,
-  prior_only: false,
-  no_data: false,
-  act_by: 17,
-};
-
 function setupStoreMocks(
   overrides: {
     selectedCard?: string | null;
@@ -98,8 +78,9 @@ function setupStoreMocks(
     mySeat?: number | null;
     selectedSeat?: number | null;
     isMyTurn?: boolean;
-    worthCard?: WorthCard;
-    worthModel?: { tau0: number; sigma: number; kappa: number } | null;
+    partners?: PartnerEntry[];
+    cubeCardNames?: string[];
+    picks?: { pickN: number; cardName: string }[];
   } = {}
 ) {
   const cardState: Record<string, unknown> = {
@@ -108,15 +89,19 @@ function setupStoreMocks(
     cardStatsDetail: mockCardStatsData,
     cardStatsLoading: false,
     selectCard: vi.fn(),
-    worthCards: overrides.worthCard
-      ? new Map([[overrides.worthCard.card_name, overrides.worthCard]])
-      : new Map(),
-    worthModel: overrides.worthModel ?? null,
+    cardPartners: overrides.partners ?? [],
+    cardData: {
+      cards: (overrides.cubeCardNames ?? []).map((cardName) => ({ cardName })),
+      cubeCopies: {},
+    },
   };
 
   const draftState: Record<string, unknown> = {
     activeDraft: overrides.activeDraft ?? null,
-    board: overrides.liveDraftPhase ? { phase: overrides.liveDraftPhase } : null,
+    board:
+      overrides.liveDraftPhase || overrides.picks
+        ? { phase: overrides.liveDraftPhase ?? "drafting", picks: overrides.picks ?? [] }
+        : null,
     selectedSeat: overrides.selectedSeat ?? null,
   };
 
@@ -179,8 +164,8 @@ describe("CardStatsModal", () => {
           cardStatsDetail: null,
           cardStatsLoading: false,
           selectCard: vi.fn(),
-          worthCards: new Map(),
-          worthModel: null,
+          cardPartners: [],
+          cardData: { cards: [], cubeCopies: {} },
         })
     );
     (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
@@ -248,8 +233,8 @@ describe("CardStatsModal", () => {
             cardStatsDetail: mockCardStatsData,
             cardStatsLoading: false,
             selectCard: vi.fn(),
-            worthCards: new Map(),
-            worthModel: null,
+            cardPartners: [],
+            cardData: { cards: [], cubeCopies: {} },
           })
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
@@ -331,8 +316,8 @@ describe("CardStatsModal", () => {
             cardStatsDetail: mockCardStatsData,
             cardStatsLoading: false,
             selectCard: vi.fn(),
-            worthCards: new Map(),
-            worthModel: null,
+            cardPartners: [],
+            cardData: { cards: [], cubeCopies: {} },
           })
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
@@ -371,8 +356,8 @@ describe("CardStatsModal", () => {
             cardStatsDetail: mockCardStatsData,
             cardStatsLoading: false,
             selectCard: vi.fn(),
-            worthCards: new Map(),
-            worthModel: null,
+            cardPartners: [],
+            cardData: { cards: [], cubeCopies: {} },
           })
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
@@ -414,8 +399,8 @@ describe("CardStatsModal", () => {
             cardStatsDetail: mockCardStatsData,
             cardStatsLoading: false,
             selectCard: vi.fn(),
-            worthCards: new Map(),
-            worthModel: null,
+            cardPartners: [],
+            cardData: { cards: [], cubeCopies: {} },
           })
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
@@ -447,8 +432,17 @@ describe("CardStatsModal", () => {
     });
   });
 
-  describe("worth model block (dev-only)", () => {
-    const mockWorthModel = { tau0: 0.035, sigma: 0.51, kappa: 0.5 };
+  describe("Played with (dev-only)", () => {
+    const partners: PartnerEntry[] = [
+      { cardName: "Chain Lightning", decksTogether: 18, decksWithCard: 28, expected: 9.5 },
+      {
+        cardName: "Brazen Borrower // Petty Theft",
+        decksTogether: 12,
+        decksWithCard: 28,
+        expected: 6,
+      },
+      { cardName: "Lost Card", decksTogether: 9, decksWithCard: 28, expected: 4 },
+    ];
 
     async function setLocalClient(value: boolean) {
       const { isLocalClient } = await import("@/core/isLocal");
@@ -459,135 +453,63 @@ describe("CardStatsModal", () => {
       await setLocalClient(false);
     });
 
-    it("renders Worth, PVI, games, desire, and the desire chart on localhost", async () => {
-      await setLocalClient(true);
-      setupStoreMocks({ worthCard: mockWorthCard, worthModel: mockWorthModel });
-
-      render(<CardStatsModal />);
-
-      expect(screen.getByText("Worth Model")).toBeTruthy();
-      expect(screen.getByText("+4.7%")).toBeTruthy(); // worth
-      expect(screen.getByText("+1.6σ")).toBeTruthy(); // pvi
-      expect(screen.getByText("33")).toBeTruthy(); // games
-      expect(screen.getByText("Desire")).toBeTruthy();
-      // Sole card in the table → worthScale is its own worth; at geo 4.2
-      // danger ≈ 1 at pick 1, so the desire row AND the chart's y-axis max
-      // label both read +100.
-      expect(screen.getAllByText("+100")).toHaveLength(2);
-      expect(screen.getByText("Desire by Pick")).toBeTruthy();
-    });
-
-    it("renders metric definition tooltips in the worth model block", async () => {
-      await setLocalClient(true);
-      setupStoreMocks({ worthCard: mockWorthCard, worthModel: mockWorthModel });
-      render(<CardStatsModal />);
-      // Tooltip bodies are in the DOM (hover-revealed); spot-check each definition.
-      expect(screen.getByText(/shrunk toward zero in proportion to sample noise/)).toBeTruthy();
-      expect(screen.getByText(/the odds you don't get another look/)).toBeTruthy();
-      expect(
-        screen.getByText(/how far results diverge from what the card's price predicts/)
-      ).toBeTruthy();
-      expect(screen.getByText(/the sample behind Worth and PVI/)).toBeTruthy();
-    });
-
-    it("evaluates desire at latestPickN + 1, not board.picks.length + 1, when redacted picks leave gaps", async () => {
-      await setLocalClient(true);
-
-      // 16 stored pick rows, but MAX(pick_n) — liveDraftStatus.latestPickN —
-      // is 20: 4 picks were made by opted-out seats and were never stored
-      // under ingest-time redaction. A `board.picks.length`-based
-      // implementation would evaluate (and annotate) desire at pick 17
-      // instead of pick 21 — the "(at pick N)" annotation directly exposes
-      // whichever value currentPick actually resolved to.
-      (useCardStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
-        (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({
-            selectedCard: "Lightning Bolt",
-            clearSelectedCard: vi.fn(),
-            cardStatsDetail: mockCardStatsData,
-            cardStatsLoading: false,
-            selectCard: vi.fn(),
-            worthCards: new Map([[mockWorthCard.card_name, mockWorthCard]]),
-            worthModel: mockWorthModel,
-            timingPickOverride: null,
-          })
-      );
-      (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
-        (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({
-            activeDraft: "test-draft",
-            board: {
-              phase: "drafting",
-              picks: Array.from({ length: 16 }, (_, i) => ({ pickN: i + 1 })),
-              numSeats: 10,
-              picksPerPlayer: 45,
-            },
-            liveDraftStatus: {
-              latestPickN: 20,
-              nextSeat: null,
-              recentPicks: [],
-              matchCount: 0,
-              totalMatches: 0,
-            },
-            selectedSeat: 1,
-          })
-      );
-      (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
-        (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({
-            mySeat: 1,
-            isMyTurn: false,
-            queue: [],
-            autoPick: false,
-            handlePick: vi.fn(),
-            addToQueue: vi.fn(),
-            removeFromQueue: vi.fn(),
-            addFloat: vi.fn(),
-            removeFloat: vi.fn(),
-          })
-      );
-
-      render(<CardStatsModal />);
-
-      expect(screen.getByText("(at pick 21)")).toBeTruthy();
-      expect(screen.queryByText("(at pick 17)")).toBeNull();
-    });
-
-    it("shows em-dashes for null worth/pvi", async () => {
+    it("lists partners with their status in the active draft", async () => {
       await setLocalClient(true);
       setupStoreMocks({
-        worthCard: {
-          ...mockWorthCard,
-          worth: null,
-          pvi: null,
-          act_by: null,
-          no_data: true,
-          games: 0,
-        },
-        worthModel: mockWorthModel,
+        partners,
+        activeDraft: "test-draft",
+        // The table and the picks spell the double-faced card by its front face only.
+        cubeCardNames: ["Chain Lightning", "Brazen Borrower"],
+        picks: [{ pickN: 14, cardName: "brazen borrower" }],
       });
 
       render(<CardStatsModal />);
 
-      expect(screen.getByText("Worth Model")).toBeTruthy();
-      expect(screen.getAllByText("—")).toHaveLength(2);
+      expect(screen.getByText("Played with")).toBeTruthy();
+      expect(screen.getByText("18 of 28")).toBeTruthy();
+      expect(screen.getByText("Chain Lightning")).toBeTruthy();
+      expect(screen.getByText("available")).toBeTruthy();
+      expect(screen.getByText("taken, pick 14")).toBeTruthy();
+      expect(screen.getByText("not in this cube")).toBeTruthy();
     });
 
-    it("does not render the block off localhost", () => {
-      setupStoreMocks({ worthCard: mockWorthCard, worthModel: mockWorthModel });
-
-      render(<CardStatsModal />);
-
-      expect(screen.queryByText("Worth Model")).toBeNull();
-    });
-
-    it("does not render the block when no worth data exists for the card", async () => {
+    it("omits the status column with no draft selected", async () => {
       await setLocalClient(true);
-      setupStoreMocks({ worthModel: mockWorthModel });
+      setupStoreMocks({ partners });
+
+      render(<CardStatsModal />);
+
+      expect(screen.getByText("Played with")).toBeTruthy();
+      expect(screen.getByText("12 of 28")).toBeTruthy();
+      expect(screen.queryByText("available")).toBeNull();
+      expect(screen.queryByText("not in this cube")).toBeNull();
+    });
+
+    it("omits the section when there are no partners", async () => {
+      await setLocalClient(true);
+      setupStoreMocks({ partners: [] });
+
+      render(<CardStatsModal />);
+
+      expect(screen.queryByText("Played with")).toBeNull();
+    });
+
+    it("does not render off localhost", () => {
+      setupStoreMocks({ partners });
+
+      render(<CardStatsModal />);
+
+      expect(screen.queryByText("Played with")).toBeNull();
+    });
+
+    it("no longer renders the Worth Model block", async () => {
+      await setLocalClient(true);
+      setupStoreMocks({ partners });
 
       render(<CardStatsModal />);
 
       expect(screen.queryByText("Worth Model")).toBeNull();
+      expect(screen.queryByText("Desire by Pick")).toBeNull();
     });
   });
 });

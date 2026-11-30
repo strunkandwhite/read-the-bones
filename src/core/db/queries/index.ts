@@ -6,6 +6,7 @@ export * from "./pool";
 export * from "./decklists";
 export * from "./playStats";
 export * from "./winStats";
+export * from "./partners";
 export * from "./winningDecks";
 export * from "./stats";
 export * from "./decks";

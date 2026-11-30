@@ -96,7 +96,6 @@ function resetStores() {
     cardStatsDetail: null,
     cardStatsLoading: false,
     worthCards: new Map(),
-    worthModel: null,
     timingModel: null,
     winStats: new Map(),
   });
@@ -981,6 +980,47 @@ describe("cardStore — card stats modal", () => {
     await useCardStore.getState().selectCard("Lightning Bolt", "draft-xyz");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  describe("partners (dev-only)", () => {
+    const partners = [
+      { cardName: "Chain Lightning", decksTogether: 7, decksWithCard: 9, expected: 3 },
+    ];
+
+    beforeEach(() => {
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) =>
+        String(input).includes("/api/cards/partners")
+          ? new Response(JSON.stringify({ partners }))
+          : new Response(JSON.stringify(mockStatsData))
+      );
+    });
+
+    afterEach(() => {
+      isLocalClientMock.mockReturnValue(false);
+    });
+
+    it("selectCard fetches partners on localhost and clearSelectedCard drops them", async () => {
+      isLocalClientMock.mockReturnValue(true);
+
+      await useCardStore.getState().selectCard("Lightning Bolt");
+      await vi.waitFor(() => expect(useCardStore.getState().cardPartners).toEqual(partners));
+
+      const urls = fetchSpy.mock.calls.map((call: unknown[]) => String(call[0]));
+      expect(
+        urls.some((url: string) => url.includes("/api/cards/partners?card_name=Lightning+Bolt"))
+      ).toBe(true);
+
+      useCardStore.getState().clearSelectedCard();
+      expect(useCardStore.getState().cardPartners).toEqual([]);
+    });
+
+    it("never requests partners off localhost", async () => {
+      await useCardStore.getState().selectCard("Lightning Bolt");
+
+      const urls = fetchSpy.mock.calls.map((call: unknown[]) => String(call[0]));
+      expect(urls.some((url: string) => url.includes("/api/cards/partners"))).toBe(false);
+      expect(useCardStore.getState().cardPartners).toEqual([]);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1012,16 +1052,6 @@ describe("cardStore — worth table", () => {
 
   const mockWorthResponse = {
     cards: [mockWorthCard],
-    model: {
-      a: 0.0255,
-      b: -0.007,
-      tau: 0.035,
-      sigma: 0.51,
-      tau_a: 0.0187,
-      kappa: 0.5,
-      baselines: { R: 0.52 },
-      pair_edges: { UR: 0.0271 },
-    },
   };
 
   beforeEach(() => {
@@ -1041,7 +1071,7 @@ describe("cardStore — worth table", () => {
     isLocalClientMock.mockReturnValue(false);
   });
 
-  it("hydration triggers the worth fetch and stores cards keyed by card_name plus the model", async () => {
+  it("hydration triggers the worth fetch and stores cards keyed by card_name ", async () => {
     useCardStore
       .getState()
       .hydrate({ ...EMPTY_CARD_DATA, ingestionHash: "hash-v1" }, EMPTY_DRAFT_STATS);
@@ -1051,7 +1081,6 @@ describe("cardStore — worth table", () => {
     expect(fetchSpy).toHaveBeenCalledWith("/api/cards/worth");
     const state = useCardStore.getState();
     expect(state.worthCards.get("Lightning Bolt")).toEqual(mockWorthCard);
-    expect(state.worthModel).toEqual(mockWorthResponse.model);
   });
 
   it("does not fetch when not a local client (production route 404s)", async () => {
@@ -1099,7 +1128,6 @@ describe("cardStore — worth table", () => {
     await useCardStore.getState().fetchWorthTable();
 
     expect(useCardStore.getState().worthCards.size).toBe(0);
-    expect(useCardStore.getState().worthModel).toBeNull();
 
     // The cache marker was cleared on failure, so a retry actually fetches.
     fetchSpy.mockImplementation(async () => new Response(JSON.stringify(mockWorthResponse)));
@@ -1114,7 +1142,6 @@ describe("cardStore — worth table", () => {
     await useCardStore.getState().fetchWorthTable();
 
     expect(useCardStore.getState().worthCards.size).toBe(0);
-    expect(useCardStore.getState().worthModel).toBeNull();
   });
 });
 

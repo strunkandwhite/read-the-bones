@@ -6,6 +6,7 @@ import type { CardStatsResponse } from "@/core/getCards";
 import type { DraftStatsResponse } from "@/core/getDraftStats";
 import type { ScryCard, EnrichedCardStats } from "@/core/types";
 import type { WorthCard } from "@/core/worthModel";
+import type { PartnerEntry } from "@/core/partners";
 import type { ColorFilterMode } from "@/core/colorFilter";
 import { isLocalClient } from "@/core/isLocal";
 import { cardNameKey, getFrontFace } from "@/core/cardNames";
@@ -145,23 +146,8 @@ export type CardStatsData = {
   color_pair_breakdown: Array<{ colorPair: string; percentage: number; deckCount: number }>;
 };
 
-// Fit parameters as returned by /api/cards/worth (snake_case at the API
-// boundary). Only the fields the UI reads are typed; the route may include more.
-interface WorthModelSummary {
-  a: number;
-  b: number;
-  tau: number;
-  tau0: number;
-  sigma: number;
-  tau_a: number;
-  kappa: number;
-  baselines: Record<string, number>;
-  pair_edges: Record<string, number>;
-}
-
 interface WorthTableResponse {
   cards: WorthCard[];
-  model: WorthModelSummary;
 }
 
 // The one fit parameter the table reads from /api/cards/timing.
@@ -211,10 +197,11 @@ interface CardStoreState {
   selectedCard: string | null;
   cardStatsDetail: CardStatsData | null;
   cardStatsLoading: boolean;
+  // Cards most often maindecked with the selected card (dev-only; from /api/cards/partners on localhost)
+  cardPartners: PartnerEntry[];
 
   // Worth model state (dev-only; populated from /api/cards/worth on localhost)
   worthCards: Map<string, WorthCard>;
-  worthModel: WorthModelSummary | null;
   // Pick-timing model (dev-only; populated from /api/cards/timing on localhost)
   timingModel: TimingModelSummary | null;
   // Bulk decklist win rates (dev-only; populated from /api/cards/win-stats on
@@ -417,11 +404,11 @@ export const useCardStore = create<CardStoreState>()(
     // Card stats modal state
     selectedCard: null,
     cardStatsDetail: null,
+    cardPartners: [],
     cardStatsLoading: false,
 
     // Worth model state
     worthCards: new Map(),
-    worthModel: null,
     timingModel: null,
     winStats: new Map(),
     timingPickOverride: null,
@@ -608,7 +595,21 @@ export const useCardStore = create<CardStoreState>()(
     },
 
     selectCard: async (name, excludeDraftId) => {
-      set({ selectedCard: name, cardStatsLoading: true, cardStatsDetail: null });
+      set({ selectedCard: name, cardStatsLoading: true, cardStatsDetail: null, cardPartners: [] });
+
+      // Dev-only: /api/cards/partners 404s in production builds, so production
+      // clients must never request it. Independent of the stats fetch so a
+      // failure here only hides the "Played with" section.
+      if (isLocalClient()) {
+        void fetch(`/api/cards/partners?${new URLSearchParams({ card_name: name })}`)
+          .then(async (res) => {
+            if (!res.ok) throw new Error(`Partners fetch failed: ${res.status}`);
+            const data: { partners: PartnerEntry[] } = await res.json();
+            // The player may have moved on to another card while this was in flight.
+            if (get().selectedCard === name) set({ cardPartners: data.partners });
+          })
+          .catch((error) => console.error("Failed to fetch card partners:", error));
+      }
       try {
         const cacheKey = `${name}\0${excludeDraftId ?? ""}`;
         const currentHash = get().cardData.ingestionHash;
@@ -637,7 +638,7 @@ export const useCardStore = create<CardStoreState>()(
       }
     },
 
-    clearSelectedCard: () => set({ selectedCard: null, cardStatsDetail: null }),
+    clearSelectedCard: () => set({ selectedCard: null, cardStatsDetail: null, cardPartners: [] }),
 
     setTimingPickOverride: (pick) =>
       set({
@@ -664,7 +665,7 @@ export const useCardStore = create<CardStoreState>()(
         // flight; only the fetch that still owns the marker may write.
         if (worthFetchedForHash !== currentHash) return;
         const worthCards = new Map(data.cards.map((card) => [card.card_name, card]));
-        set({ worthCards, worthModel: data.model ?? null });
+        set({ worthCards });
       } catch {
         // Swallow: the dev server may still be compiling the route. Empty
         // state hides the worth UI; clearing the marker lets the next
@@ -672,7 +673,7 @@ export const useCardStore = create<CardStoreState>()(
         // newer fetch's data or marker.
         if (worthFetchedForHash !== currentHash) return;
         worthFetchedForHash = null;
-        set({ worthCards: new Map(), worthModel: null });
+        set({ worthCards: new Map() });
       }
     },
 

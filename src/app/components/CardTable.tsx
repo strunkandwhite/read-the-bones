@@ -36,18 +36,6 @@ export interface CardTableProps {
 
 const columnHelper = createColumnHelper<EnrichedCardStats>();
 
-export const WORTH_EXPLANATION = `Best estimate of the win-rate points this card adds to a deck, vs its color's baseline.
-
-Observed deck win rate shrunk toward zero in proportion to sample noise — the market's opinion of the card plays no part. Cards under the games threshold fall back to the price curve ("prior only").`;
-
-export const DESIRE_EXPLANATION = `Worth × the odds you don't get another look: the chance the card is taken within one snake turn (20 picks), floored by how overdue it already is. A card past its market window reads at full strength — "it wheeled twice, it'll wheel again" is how good cards get lost.
-
-An index from −100 to 100: ±100 is the cube's strongest quality signal fully on the line ("do not touch" ↔ "grab it now"). "—" = danger is remote, nothing is on the line yet. Evaluated at the pick in the header: the live draft's current pick, or pick 1 when no draft is in progress. The card's stats modal charts the full curve by pick.`;
-
-export const PVI_EXPLANATION = `Pick Value Index: how far results diverge from what the card's price predicts, in standard errors (σ).
-
-Positive = the table underprices it. Negative = the table overpays.`;
-
 const PICK_EXPLANATION = `Weighted geometric mean of pick positions across all drafts.
 
 Weighting factors:
