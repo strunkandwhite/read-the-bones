@@ -25,6 +25,7 @@ import { useDraftStore } from "../stores/draftStore";
 import { useCardStatuses } from "../stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
 import { clipRange, DEFAULT_TOTAL_PICKS } from "@/core/pickTiming";
+import { DEFAULT_NUM_SEATS } from "@/core/constants";
 import { getTotalPicks, picksUntilNextTurn } from "@/core/snakeDraft";
 import { formatUsualRange, goneCell, type TimingContext } from "./pickTimingCells";
 
@@ -34,8 +35,6 @@ export interface CardTableProps {
 }
 
 const columnHelper = createColumnHelper<EnrichedCardStats>();
-
-const DEFAULT_NUM_SEATS = 10;
 
 export const WORTH_EXPLANATION = `Best estimate of the win-rate points this card adds to a deck, vs its color's baseline.
 
@@ -95,28 +94,43 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
     (isDrafting ? (liveDraftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
 
   // The window comes from the active draft's own settings: pods differ in
-  // seat count and length. With no seat selected the window is two snake turns.
-  const totalPicks = board
-    ? getTotalPicks(board.numSeats, board.picksPerPlayer)
+  // seat count and length. A draft that has not been configured yet (a sheet
+  // draft before its first sync, or one just reset) stores 0 seats and no
+  // picks per player; it falls back to the defaults like no draft at all.
+  // With no seat selected the window is two snake turns.
+  const draftSettings =
+    board && board.numSeats > 0 && board.picksPerPlayer > 0
+      ? {
+          numSeats: board.numSeats,
+          picksPerPlayer: board.picksPerPlayer,
+          doublePickAfterRound: board.doublePickAfterRound,
+        }
+      : null;
+  const totalPicks = draftSettings
+    ? getTotalPicks(draftSettings.numSeats, draftSettings.picksPerPlayer)
     : DEFAULT_TOTAL_PICKS;
   const timingContext: TimingContext | null = useMemo(() => {
     if (timingModel === null) return null;
-    const numSeats = board?.numSeats ?? DEFAULT_NUM_SEATS;
     const untilNextTurn =
-      board && selectedSeat !== null
-        ? picksUntilNextTurn(currentPick, selectedSeat, {
-            numSeats: board.numSeats,
-            picksPerPlayer: board.picksPerPlayer,
-            doublePickAfterRound: board.doublePickAfterRound,
-          })
-        : 2 * numSeats;
+      draftSettings && selectedSeat !== null
+        ? picksUntilNextTurn(currentPick, selectedSeat, draftSettings)
+        : 2 * (draftSettings?.numSeats ?? DEFAULT_NUM_SEATS);
     return {
       pick: currentPick,
-      picksUntilNextTurn: untilNextTurn,
+      picksUntilNextTurn: untilNextTurn !== null && untilNextTurn > 0 ? untilNextTurn : null,
       totalPicks,
       overdueHazard: timingModel.overdueHazard,
     };
-  }, [timingModel, board, selectedSeat, currentPick, totalPicks]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- draftSettings is rebuilt each render from board; its fields are the real inputs
+  }, [
+    timingModel,
+    board?.numSeats,
+    board?.picksPerPlayer,
+    board?.doublePickAfterRound,
+    selectedSeat,
+    currentPick,
+    totalPicks,
+  ]);
 
   const [sorting, setSorting] = useState<SortingState>([{ id: "pickScore", desc: false }]);
 

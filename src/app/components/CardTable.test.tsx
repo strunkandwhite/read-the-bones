@@ -429,6 +429,21 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     expect(rowText("Early Bird")).not.toMatch(/\d+%/);
   });
 
+  it("falls back to the default draft for an unconfigured draft with 0 seats", () => {
+    useDraftStore.setState({
+      selectedSeat: null,
+      board: draftBoard({ numSeats: 0, picksPerPlayer: null, doublePickAfterRound: null }),
+      liveDraftStatus: liveStatus(10),
+    });
+
+    render(<CardTable cards={cards} />);
+
+    expect(rowText("Late Bloomer")).toContain("150–450");
+    expect(rowText("Early Bird")).toContain(expectedGoneLabel(11, 20, 5));
+    expect(rowText("Early Bird")).not.toMatch(/-\d+%/);
+    expect(rowText("Early Bird")).not.toContain("0–0");
+  });
+
   it("shows a dash once any copy of the card has been taken", () => {
     useCardStore.setState({ takenCardCounts: new Map([["Early Bird", 1]]) });
 

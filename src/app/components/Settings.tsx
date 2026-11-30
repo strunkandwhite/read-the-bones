@@ -31,7 +31,7 @@ export function Settings() {
   const timingPickOverride = useCardStore((s) => s.timingPickOverride);
   const setTimingPickOverride = useCardStore((s) => s.setTimingPickOverride);
 
-  // The worth-model section only exists on localhost (settings modal renders
+  // The pick-timing section only exists on localhost (settings modal renders
   // post-interaction, so this never runs during SSR prerender).
   const isLocal = useMemo(() => isLocalClient(), []);
 
@@ -364,7 +364,7 @@ export function Settings() {
                 />
               </div>
 
-              {/* Worth model (dev-only) */}
+              {/* Pick timing (dev-only) */}
               {isLocal && (
                 <div className="mb-6 border-t border-zinc-200 pt-6 dark:border-zinc-700">
                   <h3 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -394,7 +394,7 @@ export function Settings() {
                     )}
                   </label>
                   <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-                    Evaluates the Desire column and modal at this pick instead of the live
+                    Evaluates the Gone by next pick column at this pick instead of the live
                     draft&apos;s current pick. Empty = automatic.
                   </p>
                 </div>

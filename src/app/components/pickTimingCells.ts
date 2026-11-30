@@ -32,6 +32,8 @@ export function goneCell(
   if (pickSpread === undefined || !(pickSpread > 0)) return none;
   if (!Number.isFinite(weightedGeomean) || weightedGeomean <= 0) return none;
 
+  if (context.picksUntilNextTurn !== null && context.picksUntilNextTurn <= 0) return none;
+
   const gone = goneByNextPick({
     pick: context.pick,
     picksUntilNextTurn: context.picksUntilNextTurn,

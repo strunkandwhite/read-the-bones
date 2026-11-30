@@ -224,7 +224,7 @@ interface CardStoreState {
   // result changes the server-side numbers without changing cardData.ingestionHash
   // — the client won't refetch win-stats until the next pick lands.
   winStats: Map<string, BulkWinStatsEntry>;
-  // Dev-only override for the pick desire is evaluated at (null = automatic:
+  // Dev-only override for the pick the "Gone by next pick" column is evaluated at (null = automatic:
   // the live draft's current pick, else 1). Session state, not persisted.
   timingPickOverride: number | null;
 

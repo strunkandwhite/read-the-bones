@@ -58,6 +58,11 @@ describe("goneCell", () => {
     expect(cell).toEqual({ value: 0, label: "0%" });
   });
 
+  it("shows a dash for a window of zero or less rather than a negative chance", () => {
+    expect(goneCell(card, false, { ...context, pick: 60, picksUntilNextTurn: 0 }).label).toBe("—");
+    expect(goneCell(card, false, { ...context, picksUntilNextTurn: -3 }).label).toBe("—");
+  });
+
   it("shows a dash at the seat's last pick", () => {
     expect(goneCell(card, false, { ...context, picksUntilNextTurn: null }).label).toBe("—");
   });
