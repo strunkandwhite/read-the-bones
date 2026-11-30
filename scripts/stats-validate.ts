@@ -13,9 +13,13 @@
 import { getClient } from "../src/core/db/client";
 import { loadDraftHistories } from "../src/core/db/queries/stats/draftHistories";
 import { loadEnv } from "../src/core/db/ingest/utils";
-import { buildTimingTable } from "../src/core/timingTable";
+import { buildTimingTable, type TimingTable } from "../src/core/timingTable";
 import { baseRatePredictor } from "./lib/statsValidation/baseRate";
-import { buildFolds } from "./lib/statsValidation/folds";
+import { loadDeckOutcomes } from "./lib/statsValidation/deckOutcomes";
+import { forecastScores } from "./lib/statsValidation/forecast";
+import { buildFolds, type Fold } from "./lib/statsValidation/folds";
+import { trackedLeads, type Estimate } from "./lib/statsValidation/leads";
+import { biggestMovers, crossPodAgreement } from "./lib/statsValidation/movers";
 import {
   rangeCoverage,
   rangeCoverageDetail,
@@ -36,6 +40,7 @@ const RANGE_COVERAGE_POOLED = { min: 0.75, max: 0.85 };
 const RANGE_COVERAGE_NEWEST = { min: 0.7, max: 0.9 };
 const BOOTSTRAP_ITERATIONS = 2000;
 const PRNG_SEED = 42;
+const MOVERS_SHOWN = 15;
 
 /**
  * The usual-range method whose coverage is gated; both are always printed.
@@ -56,6 +61,11 @@ interface Coverage {
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 const num = (value: number) => value.toFixed(4);
+const signed = (value: number, digits: number) => (value >= 0 ? "+" : "") + value.toFixed(digits);
+const mean = (values: number[]) =>
+  values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : NaN;
+const formatEstimate = (estimate: Estimate) =>
+  `${signed(estimate.points, 2)} [${signed(estimate.low, 2)}, ${signed(estimate.high, 2)}]`;
 
 const modelLossOf = (scored: ScoredRow[]) =>
   logLoss(scored.map((item) => ({ predicted: item.row.predicted, taken: item.row.taken })));
@@ -143,6 +153,89 @@ function printMeasures(measures: ReturnType<typeof describeRows>): void {
   );
 }
 
+const finite = (values: number[]) => values.filter((value) => Number.isFinite(value));
+
+/** Reported, never gated: nothing here touches the exit code. */
+async function printUngatedSections(input: {
+  forecastBySession: {
+    sessionDate: string;
+    maeLn: number[];
+    biasLn: number[];
+    spearman: number[];
+  }[];
+  newestFold: Fold | null;
+  newestTable: TimingTable | null;
+  priceByDraft: Map<string, TimingTable>;
+  client: Awaited<ReturnType<typeof getClient>>;
+}): Promise<void> {
+  console.log(
+    "\n=== Pick Score forecast (complete-record drafts, scored folds; reference 0.397 / -0.089 / 0.679) ==="
+  );
+  console.log("  session: drafts, MAE ln(pick), bias ln(pick), Spearman (mean over drafts)");
+  for (const session of input.forecastBySession) {
+    if (session.maeLn.length === 0) {
+      console.log(`  ${session.sessionDate}: no complete-record drafts`);
+      continue;
+    }
+    console.log(
+      `  ${session.sessionDate}: ${session.maeLn.length}, ${num(mean(finite(session.maeLn)))}, ` +
+        `${signed(mean(finite(session.biasLn)), 4)}, ${num(mean(finite(session.spearman)))}`
+    );
+  }
+  const pooled = (pick: (session: (typeof input.forecastBySession)[number]) => number[]) =>
+    mean(finite(input.forecastBySession.flatMap(pick)));
+  console.log(
+    `  pooled: MAE ${num(pooled((s) => s.maeLn))}, bias ${signed(
+      pooled((s) => s.biasLn),
+      4
+    )}, ` + `Spearman ${num(pooled((s) => s.spearman))}`
+  );
+
+  console.log(
+    "\n=== Movers in the newest scored session (outside the usual range in every pod) ==="
+  );
+  if (input.newestFold && input.newestTable) {
+    const completePods = input.newestFold.targets.filter((draft) => draft.optedOutSeats.size === 0);
+    const agreement = crossPodAgreement(completePods);
+    console.log(
+      `  session ${input.newestFold.sessionDate}, ${completePods.length} complete-record pods, ` +
+        `cross-pod agreement (mean pairwise Spearman) ${agreement === null ? "n/a" : num(agreement)}`
+    );
+    const movers = biggestMovers(completePods, input.newestTable, RANGE_METHOD);
+    for (const direction of ["earlier", "later"] as const) {
+      const ofDirection = movers.filter((mover) => mover.direction === direction);
+      console.log(`  ${direction} than usual: ${ofDirection.length} cards (top ${MOVERS_SHOWN})`);
+      for (const mover of ofDirection.slice(0, MOVERS_SHOWN)) {
+        console.log(
+          `    ${mover.cardName}: picks ${mover.positions.map((p) => p ?? "unpicked").join(", ")} ` +
+            `(usual ${mover.range.low}-${mover.range.high})`
+        );
+      }
+    }
+  } else {
+    console.log("  no scored session");
+  }
+
+  console.log(
+    "\n=== Tracked leads (pre-registered definitions; within-draft, weighted by games) ==="
+  );
+  try {
+    const decks = await loadDeckOutcomes(input.client);
+    const leads = trackedLeads(decks, input.priceByDraft, BOOTSTRAP_ITERATIONS, PRNG_SEED);
+    console.log(`  ${leads.decks} maindecks with games and priced cards, 95% draft bootstrap`);
+    console.log(
+      `  off-color cards: ${formatEstimate(leads.offColor)} win-rate points per card ` +
+        `(reference -1.65 [-2.57, -0.90])`
+    );
+    console.log(
+      `  card price: ${formatEstimate(leads.priceToWins)} win-rate points per unit of mean ln(geomean/10) ` +
+        `(reference -17.5 [-26.5, -8.3])`
+    );
+  } catch (error) {
+    console.log(`  unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function main() {
   const startedAt = Date.now();
   loadEnv();
@@ -164,6 +257,13 @@ async function main() {
   const coverage = new Map<string, { pooled: Coverage; newest: Coverage }>();
   const redactedCoverage = new Map<RangeMethod, Coverage>();
   const unranged = new Map<RangeMethod, number>();
+  const forecastBySession: {
+    sessionDate: string;
+    maeLn: number[];
+    biasLn: number[];
+    spearman: number[];
+  }[] = [];
+  const priceByDraft = new Map<string, TimingTable>();
   const common = { ranged: 0, lognormalInside: 0, empiricalInside: 0 };
   for (const method of RANGE_METHODS) {
     coverage.set(method, {
@@ -177,6 +277,7 @@ async function main() {
   for (const fold of folds) {
     const table = buildTimingTable(fold.train, landNames);
     const rows = wheelRows(fold, table);
+    for (const draft of fold.targets) priceByDraft.set(draft.draftId, table);
 
     if (fold.scored) {
       const baseRate = baseRatePredictor(earlierCompleteRows);
@@ -189,6 +290,13 @@ async function main() {
 
       const completeTargets = fold.targets.filter((draft) => draft.optedOutSeats.size === 0);
       const redactedTargets = fold.targets.filter((draft) => draft.optedOutSeats.size > 0);
+      const forecasts = forecastScores({ ...fold, targets: completeTargets }, table);
+      forecastBySession.push({
+        sessionDate: fold.sessionDate,
+        maeLn: forecasts.map((forecast) => forecast.maeLn),
+        biasLn: forecasts.map((forecast) => forecast.biasLn),
+        spearman: forecasts.map((forecast) => forecast.spearman),
+      });
       const detail = rangeCoverageDetail({ ...fold, targets: completeTargets }, table);
       common.ranged += detail.common.ranged;
       common.lognormalInside += detail.common.lognormalInside;
@@ -280,6 +388,15 @@ async function main() {
     const entry = redactedCoverage.get(method)!;
     console.log(`  range ${method}: ${pct(share(entry))} (${entry.inside}/${entry.picked})`);
   }
+
+  await printUngatedSections({
+    forecastBySession,
+    newestFold: scoredFolds.at(-1) ?? null,
+    newestTable:
+      scoredFolds.length > 0 ? buildTimingTable(scoredFolds.at(-1)!.train, landNames) : null,
+    priceByDraft,
+    client,
+  });
 
   console.log(
     `\n${failures.length === 0 ? "ALL GATES PASS" : `GATES FAILED: ${failures.join(", ")}`}` +
