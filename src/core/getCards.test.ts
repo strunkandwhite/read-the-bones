@@ -115,6 +115,7 @@ function setupMockExecute(options: {
   cubeSizeRows?: ReturnType<typeof cubeSizeRow>[];
   takenRows?: Array<{ name: string; seat: number }>;
   scryfallRows?: ReturnType<typeof scryfallCardRow>[];
+  optedOutDraftIds?: string[];
 }) {
   const {
     draftRows = [],
@@ -123,6 +124,7 @@ function setupMockExecute(options: {
     cubeSizeRows = [],
     takenRows = [],
     scryfallRows,
+    optedOutDraftIds = [],
   } = options;
 
   // If no explicit scryfallRows provided, synthesise them from the union of
@@ -147,6 +149,11 @@ function setupMockExecute(options: {
 
   mockClient.execute.mockImplementation((query: { sql: string; args?: unknown[] } | string) => {
     const sql = typeof query === "string" ? query : query.sql;
+
+    // Drafts that have an opted-out seat
+    if (sql.includes("FROM privacy_opt_outs")) {
+      return Promise.resolve({ rows: optedOutDraftIds.map((id) => ({ draft_id: id })) });
+    }
 
     // Drafts metadata query
     if (sql.includes("FROM drafts d") && sql.includes("ORDER BY")) {
@@ -522,6 +529,41 @@ describe("getCards", () => {
     const bolt = result.cards.find((c) => c.cardName === "Lightning Bolt");
     expect(bolt).toBeDefined();
     expect(bolt!.timesAvailable).toBe(1);
+  });
+
+  it("skips unpicked entries for a draft with an opted-out seat", async () => {
+    // Same pool in both drafts, Bolt untaken in both. d2 has an opted-out seat,
+    // so its missing pick may be redacted rather than left on the table.
+    setupMockExecute({
+      draftRows: [
+        draftRow("d1", { cubeSnapshotId: 1, date: "2026-02-01" }),
+        draftRow("d2", { cubeSnapshotId: 1, date: "2026-01-01" }),
+      ],
+      cubeCardRows: [cubeCardRow(1, 1, "Lightning Bolt")],
+      cubeSizeRows: [cubeSizeRow(1, 200)],
+      optedOutDraftIds: ["d2"],
+    });
+
+    const result = await getCards({});
+
+    const bolt = result.cards.find((c) => c.cardName === "Lightning Bolt")!;
+    expect(bolt.timesAvailable).toBe(1);
+    expect(bolt.weightedGeomean).toBeCloseTo(200, 6);
+  });
+
+  it("still counts the picks stored for a draft with an opted-out seat", async () => {
+    setupMockExecute({
+      draftRows: [draftRow("d1", { cubeSnapshotId: 1 })],
+      pickRows: [pickRow("d1", "Lightning Bolt", 9, 1, 1)],
+      cubeCardRows: [cubeCardRow(1, 1, "Lightning Bolt", 2)],
+      cubeSizeRows: [cubeSizeRow(1, 200)],
+      optedOutDraftIds: ["d1"],
+    });
+
+    const result = await getCards({});
+
+    const bolt = result.cards.find((c) => c.cardName === "Lightning Bolt")!;
+    expect(bolt.weightedGeomean).toBeCloseTo(9, 6);
   });
 
   it("assigns copyNumber correctly for multiple copies of the same card in one draft", async () => {

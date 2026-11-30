@@ -59,6 +59,19 @@ export async function getOptedOutSeats(client: Client, draftId: string): Promise
 }
 
 /**
+ * Drafts with at least one opted-out seat.
+ *
+ * Those seats' picks are never stored, so a card with no stored pick in such a
+ * draft may have been taken by the redacted seat. Pick Score treats those
+ * drafts as having no unpicked observations rather than guessing which cards
+ * the seat took.
+ */
+export async function getDraftIdsWithOptOuts(client: Client): Promise<Set<string>> {
+  const result = await client.execute(`SELECT DISTINCT draft_id FROM privacy_opt_outs`);
+  return new Set(result.rows.map((row) => row.draft_id as string));
+}
+
+/**
  * Get remaining copies for a set of cards in a draft.
  * remaining = cube_snapshot_cards.qty - COUNT(pick_events)
  */

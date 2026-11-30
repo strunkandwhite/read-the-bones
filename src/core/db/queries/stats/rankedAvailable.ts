@@ -4,7 +4,12 @@
 
 import type { Client } from "@libsql/client";
 import { getClient } from "../../client";
-import { getSeatsMatchingColors, placeholders } from "../helpers";
+import {
+  getDraftIdsWithOptOuts,
+  getSeatsMatchingColors,
+  parseBannedCards,
+  placeholders,
+} from "../helpers";
 import { getAvailableCards } from "../picks";
 import { getDraftMeta } from "../drafts";
 import { statsPhaseFilter } from "../../../draftPhases";
@@ -248,8 +253,16 @@ export async function rankAvailableCards(
   const draftPhase = statsPhaseFilter("d.phase");
   const pickPhase = statsPhaseFilter("d.phase");
   const allDraftsPhase = statsPhaseFilter("d.phase");
+  const bannedPhase = statsPhaseFilter("d.phase");
 
-  const [draftsResult, picksResult, cubeSizesResult, allDraftsPhaseResult] = await Promise.all([
+  const [
+    draftsResult,
+    picksResult,
+    cubeSizesResult,
+    allDraftsPhaseResult,
+    bannedResult,
+    draftIdsWithOptOuts,
+  ] = await Promise.all([
     client.execute({
       sql: `SELECT DISTINCT d.draft_id, d.cube_snapshot_id, d.draft_date, csc.card_id
             FROM drafts d
@@ -280,7 +293,18 @@ export async function rankAvailableCards(
       sql: `SELECT draft_id, draft_date FROM drafts d WHERE ${allDraftsPhase.fragment}`,
       args: [...allDraftsPhase.args],
     }),
+    client.execute({
+      sql: `SELECT draft_id, banned_cards FROM drafts d
+            WHERE d.banned_cards IS NOT NULL AND ${bannedPhase.fragment}`,
+      args: [...bannedPhase.args],
+    }),
+    getDraftIdsWithOptOuts(client),
   ]);
+
+  const bannedCardsByDraft = new Map<string, Set<string>>();
+  for (const row of bannedResult.rows) {
+    bannedCardsByDraft.set(row.draft_id as string, parseBannedCards(row.banned_cards as string));
+  }
 
   // Step 4: Batch play/win stats
   const [playResult, winResult] = await Promise.all([
@@ -434,8 +458,15 @@ export async function rankAvailableCards(
     let timesPicked = 0;
 
     for (const [draftId, { cubeSnapshotId }] of drafts) {
+      if (bannedCardsByDraft.get(draftId)?.has(cardName.toLowerCase())) continue;
+
       const draftPicks = picks.get(draftId) ?? [];
       timesPicked += draftPicks.length;
+
+      // An opted-out seat's picks are not stored, so an untaken card here may
+      // have been taken by that seat.
+      if (draftPicks.length === 0 && draftIdsWithOptOuts.has(draftId)) continue;
+
       observations.push({
         sessionsAgo: sessionsAgo.get(draftId)!,
         pickPositions: draftPicks,

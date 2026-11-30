@@ -19,6 +19,7 @@ import {
   insertPickEvent,
   insertDeckCard,
   insertMatch,
+  insertPrivacyOptOut,
 } from "../../__tests__/testDb";
 import { danger, pickCdf } from "../../../pickTiming";
 import type { WorthCard } from "../../../worthModel";
@@ -357,6 +358,64 @@ describe("rankAvailableCards — pick-score inputs", () => {
     // Only the completed draft counts, so the score is that single pick.
     expect(card.geomean_pick).toBeCloseTo(10, 1);
     expect(card.drafts_in_pool).toBe(1);
+  });
+
+  it("skips the unpicked observation in a draft with an opted-out seat", async () => {
+    // "redacted" has an opted-out seat, so Alpha's missing pick there may be
+    // that seat's redacted pick rather than a card left on the table.
+    await insertCubeSnapshot(db, 1);
+    await insertCard(db, 1, "Alpha");
+    await insertCubeCard(db, 1, 1);
+    await insertDraft(db, "live", { phase: "drafting", cubeSnapshotId: 1 });
+    await insertDraft(db, "plain", { date: "2026-03-01", cubeSnapshotId: 1 });
+    await insertDraft(db, "redacted", { date: "2026-02-01", cubeSnapshotId: 1 });
+    await insertPrivacyOptOut(db, "redacted", 3);
+    await insertCard(db, 2, "Filler");
+    await insertCubeCard(db, 1, 2);
+    await insertPickEvent(db, "plain", 1, 1, 1);
+
+    const result = await rankAvailableCards({ draft_id: "live", before_pick_n: 1 });
+
+    // Only the plain draft's pick counts; the redacted draft's missing pick at
+    // pool size 2 would pull the score above 1.
+    const alpha = findCard(result, "Alpha");
+    expect(alpha.geomean_pick).toBeCloseTo(1, 1);
+    expect(alpha.drafts_in_pool).toBe(2);
+  });
+
+  it("still counts the picks stored in a draft with an opted-out seat", async () => {
+    await insertCubeSnapshot(db, 1);
+    await insertCard(db, 1, "Alpha");
+    await insertCubeCard(db, 1, 1);
+    await insertDraft(db, "live", { phase: "drafting", cubeSnapshotId: 1 });
+    await insertDraft(db, "redacted", { cubeSnapshotId: 1 });
+    await insertPrivacyOptOut(db, "redacted", 3);
+    await insertPickEvent(db, "redacted", 7, 1, 1);
+
+    const result = await rankAvailableCards({ draft_id: "live", before_pick_n: 1 });
+
+    expect(findCard(result, "Alpha").geomean_pick).toBeCloseTo(7, 1);
+  });
+
+  it("gives a card no observation from a draft in which it was banned", async () => {
+    await insertCubeSnapshot(db, 1);
+    await insertCard(db, 1, "Alpha");
+    await insertCard(db, 2, "Filler");
+    await insertCubeCard(db, 1, 1);
+    await insertCubeCard(db, 1, 2);
+    await insertDraft(db, "live", { phase: "drafting", cubeSnapshotId: 1 });
+    await insertDraft(db, "plain", { date: "2026-03-01", cubeSnapshotId: 1 });
+    await insertDraft(db, "banned", {
+      date: "2026-02-01",
+      cubeSnapshotId: 1,
+      bannedCards: ["alpha"],
+    });
+    await insertPickEvent(db, "plain", 4, 1, 1);
+
+    const result = await rankAvailableCards({ draft_id: "live", before_pick_n: 1 });
+
+    // The banned draft's unpicked observation (pool size 2) would pull this above 4.
+    expect(findCard(result, "Alpha").geomean_pick).toBeCloseTo(4, 1);
   });
 
   it("keeps the real session gap for a card that sat out a session", async () => {

@@ -18,6 +18,7 @@ import {
   insertPickEvent,
   insertMatch,
   insertDeckCard,
+  insertPrivacyOptOut,
 } from "../../__tests__/testDb";
 import { MIN_SAMPLE_SIZE } from "../../../constants";
 
@@ -256,5 +257,38 @@ describe("getCardPickStats — session ordinals span every stats-phase draft", (
     const rawGeomean = Math.exp((1 * Math.log(1) + w * Math.log(30)) / (1 + w));
     // weighted_geomean is rounded to one decimal place by getCardPickStats.
     expect(stats!.weighted_geomean).toBeCloseTo(rawGeomean, 1);
+  });
+});
+
+describe("getCardPickStats — opted-out seats", () => {
+  it("skips the unpicked observation in a draft with an opted-out seat", async () => {
+    // Bolt is untaken in "redacted", which has an opted-out seat, so its
+    // missing pick may be redacted rather than left on the table.
+    await insertCard(db, 1, "Bolt");
+    await insertCubeSnapshot(db, 1);
+    await insertCubeCard(db, 1, 1, 540);
+    await insertDraft(db, "plain", { date: "2026-08-01", cubeSnapshotId: 1 });
+    await insertDraft(db, "redacted", { date: "2026-07-01", cubeSnapshotId: 1 });
+    await insertPrivacyOptOut(db, "redacted", 3);
+    await insertPickEvent(db, "plain", 12, 1, 1);
+
+    const stats = await getCardPickStats(db, { card_name: "Bolt" });
+
+    expect(stats!.drafts_seen).toBe(2);
+    // Only "plain" contributes; the redacted draft adds no pool-size penalty.
+    expect(stats!.weighted_geomean).toBeCloseTo(12, 1);
+  });
+
+  it("still counts the picks stored in a draft with an opted-out seat", async () => {
+    await insertCard(db, 1, "Bolt");
+    await insertCubeSnapshot(db, 1);
+    await insertCubeCard(db, 1, 1, 540);
+    await insertDraft(db, "redacted", { cubeSnapshotId: 1 });
+    await insertPrivacyOptOut(db, "redacted", 3);
+    await insertPickEvent(db, "redacted", 12, 1, 1);
+
+    const stats = await getCardPickStats(db, { card_name: "Bolt" });
+
+    expect(stats!.weighted_geomean).toBeCloseTo(12, 1);
   });
 });

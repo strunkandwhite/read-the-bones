@@ -4,7 +4,7 @@
 
 import type { Client } from "@libsql/client";
 import { resolveCard } from "../cards";
-import { parseBannedCards, placeholders } from "../helpers";
+import { getDraftIdsWithOptOuts, parseBannedCards, placeholders } from "../helpers";
 import { round3 } from "../../../utils";
 import { pickScore, type DraftObservation } from "../../../pickScore";
 import { DEFAULT_POOL_SIZE } from "../../../types";
@@ -106,7 +106,7 @@ export async function getCardPickStats(
   // and with the session-ordinal draft set below.
   const cubeSnapshotIds = draftsWithCardResult.rows.map((r) => r.cube_snapshot_id as number);
 
-  const [bannedResult, cubeSizesResult, allStatsDraftsResult] = await Promise.all([
+  const [bannedResult, cubeSizesResult, allStatsDraftsResult, draftIdsWithOptOuts] = await Promise.all([
     client.execute({
       sql: `SELECT draft_id, banned_cards FROM drafts
             WHERE draft_id IN (${placeholders(allDraftIds.length)})
@@ -132,6 +132,7 @@ export async function getCardPickStats(
       sql: `SELECT draft_id, draft_date FROM drafts d WHERE ${phaseFragment}`,
       args: [...phaseArgs],
     }),
+    getDraftIdsWithOptOuts(client),
   ]);
 
   const bannedInDrafts = new Set<string>();
@@ -223,6 +224,11 @@ export async function getCardPickStats(
 
     const positions = picks.map((pick) => pick.pick_n);
     pickPositions.push(...positions);
+
+    // An opted-out seat's picks are not stored, so an untaken card here may
+    // have been taken by that seat.
+    if (positions.length === 0 && draftIdsWithOptOuts.has(draftId)) continue;
+
     observations.push({
       sessionsAgo: sessionsAgo.get(draftId)!,
       pickPositions: positions,

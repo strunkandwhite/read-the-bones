@@ -1380,6 +1380,8 @@ describe("getCardPickStats", () => {
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([{ draft_id: "draft1", draft_date: "2026-01-01" }])
     );
+    // Drafts with an opted-out seat
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
     // Picks of this card
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([{ draft_id: "draft1", pick_n: 5, seat: 1 }])
@@ -1424,6 +1426,8 @@ describe("getCardPickStats", () => {
         { draft_id: "draft3", draft_date: "2026-01-01" },
       ])
     );
+    // Drafts with an opted-out seat
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
     // Picks - positions 5, 10, 20
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([
@@ -1466,6 +1470,8 @@ describe("getCardPickStats", () => {
         { draft_id: "draft2", draft_date: "2026-01-01" },
       ])
     );
+    // Drafts with an opted-out seat
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
     // Picks
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([
@@ -1556,6 +1562,8 @@ describe("getCardPickStats", () => {
         { draft_id: "older", draft_date: "2026-03-08" },
       ])
     );
+    // Drafts with an opted-out seat
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
     // Picks of this card
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([
@@ -1597,6 +1605,8 @@ describe("getCardPickStats", () => {
         { draft_id: "older", draft_date: "2026-07-10" },
       ])
     );
+    // Drafts with an opted-out seat
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([
         { draft_id: "recent", pick_n: 10, seat: 1 },
@@ -1639,6 +1649,8 @@ describe("getCardPickStats", () => {
         { draft_id: "sessionC", draft_date: "2026-01-01" },
       ])
     );
+    // Drafts with an opted-out seat
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
     // Picks of this card
     mockClient.execute.mockResolvedValueOnce(
       createQueryResult([
@@ -1836,9 +1848,13 @@ describe("rankAvailableCards", () => {
           }))
       )
     );
-    // 8. Play stats (parallel query 5)
+    // 7c. Banned cards per draft (parallel query 5)
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
+    // 7d. Drafts with an opted-out seat (parallel query 6)
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([]));
+    // 8. Play stats
     mockClient.execute.mockResolvedValueOnce(createQueryResult(opts.playStats ?? []));
-    // 9. Win stats (parallel query 6)
+    // 9. Win stats
     mockClient.execute.mockResolvedValueOnce(createQueryResult(opts.winStats ?? []));
   }
 

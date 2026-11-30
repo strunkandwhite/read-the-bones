@@ -17,7 +17,12 @@ import { calculateCardStats } from "./calculateStats";
 import { sessionsAgoByDraft } from "./draftSessions";
 import { getClient, type Client } from "./db/client";
 import { computeIngestionHash } from "./db/sync/domains";
-import { transformScryfallJson, parseBannedCardNames, placeholders } from "./db/queries/helpers";
+import {
+  transformScryfallJson,
+  parseBannedCardNames,
+  placeholders,
+  getDraftIdsWithOptOuts,
+} from "./db/queries/helpers";
 import { cardNameKey } from "./cardNames";
 import { DEFAULT_NUM_SEATS } from "./constants";
 import { normalizeColorIdentity } from "./manaColors";
@@ -334,6 +339,7 @@ function buildAllPicks(
   draftCubeSnapshots: Map<string, number>,
   poolSizes: Map<number, number>,
   bannedCardsByDraft: Map<string, Set<string>>,
+  draftIdsWithOptOuts: Set<string>,
   scryfallDataMap: Map<string, ScryCard>
 ): CardPick[] {
   const allPicks: CardPick[] = [];
@@ -352,8 +358,12 @@ function buildAllPicks(
     }
   }
 
-  // Add unpicked cards for each selected draft
+  // Add unpicked cards for each selected draft. A draft with an opted-out seat
+  // gets none: that seat's picks are not stored, so a card with no stored pick
+  // may not have been left on the table.
   for (const draftId of selectedDraftIds) {
+    if (draftIdsWithOptOuts.has(draftId)) continue;
+
     const cubeSnapshotId = draftCubeSnapshots.get(draftId);
     if (!cubeSnapshotId) continue;
 
@@ -551,6 +561,8 @@ export async function getCards(params: GetCardsParams): Promise<CardStatsRespons
   const allCardIds = new Set([...pickCardIds, ...cubeCardIds]);
   const scryfallDataMap = await loadScryfallDataForCards(client, allCardIds);
 
+  const draftIdsWithOptOuts = await getDraftIdsWithOptOuts(client);
+
   // 5. Build picks array from selected drafts, including unpicked entries
   const allPicks = buildAllPicks(
     selectedDraftIds,
@@ -560,6 +572,7 @@ export async function getCards(params: GetCardsParams): Promise<CardStatsRespons
     draftCubeSnapshots,
     poolSizes,
     bannedCardsByDraft,
+    draftIdsWithOptOuts,
     scryfallDataMap
   );
 
