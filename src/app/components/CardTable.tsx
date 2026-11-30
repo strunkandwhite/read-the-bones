@@ -115,11 +115,12 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- draftSettings is rebuilt each render from board; its fields are the real inputs
     [currentPick, selectedSeat, board?.numSeats, board?.picksPerPlayer, board?.doublePickAfterRound]
   );
-  const timingPick = seatWindow?.timingPick ?? null;
-  const goneHeaderExplanation = goneExplanation(
-    timingPick,
-    selectedSeat !== null && draftSettings !== null
-  );
+  // Off localhost the gone column does not exist, so its header inputs stay
+  // constant and selecting a seat never rebuilds the column definitions.
+  const timingPick = isLocal ? (seatWindow?.timingPick ?? null) : null;
+  const goneHeaderExplanation = isLocal
+    ? goneExplanation(timingPick, selectedSeat !== null && draftSettings !== null)
+    : "";
   const timingContext: TimingContext | null = useMemo(() => {
     if (timingModel === null) return null;
     return {

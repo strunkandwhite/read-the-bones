@@ -35,6 +35,7 @@ import {
   pairedBootstrap,
   rowLogLoss,
 } from "./lib/statsValidation/scoring";
+import { tryUngated, type UngatedFailure } from "./lib/statsValidation/ungated";
 import { wheelRows, type WheelRow } from "./lib/statsValidation/wheelRows";
 
 const CALIBRATION_BAND_MIN_ROWS = 300;
@@ -172,6 +173,12 @@ async function ungatedSection(title: string, print: () => void | Promise<void>):
   }
 }
 
+function printUngatedFailures(measure: string, failures: UngatedFailure[]): void {
+  for (const failure of failures) {
+    console.log(`  ${measure} unavailable for ${failure.sessionDate}: ${failure.message}`);
+  }
+}
+
 /** Reported, never gated: nothing here touches the exit code. */
 async function printUngatedSections(input: {
   forecastBySession: {
@@ -180,6 +187,7 @@ async function printUngatedSections(input: {
     biasLn: number[];
     spearman: number[];
   }[];
+  forecastFailures: UngatedFailure[];
   newestFold: Fold | null;
   landNames: Set<string>;
   priceByDraft: Map<string, TimingTable>;
@@ -207,6 +215,7 @@ async function printUngatedSections(input: {
           4
         )}, ` + `Spearman ${num(pooled((s) => s.spearman))}`
       );
+      printUngatedFailures("forecast", input.forecastFailures);
     }
   );
 
@@ -295,6 +304,10 @@ async function main() {
     spearman: number[];
   }[] = [];
   const priceByDraft = new Map<string, TimingTable>();
+  // Ungated per-fold measures record failures here and are printed in their
+  // own sections; gated measures stay unguarded so a throw still fails the run.
+  const forecastFailures: UngatedFailure[] = [];
+  const redactedCoverageFailures: UngatedFailure[] = [];
   const common = { ranged: 0, lognormalInside: 0, empiricalInside: 0 };
   for (const method of RANGE_METHODS) {
     coverage.set(method, {
@@ -321,13 +334,17 @@ async function main() {
 
       const completeTargets = fold.targets.filter((draft) => draft.optedOutSeats.size === 0);
       const redactedTargets = fold.targets.filter((draft) => draft.optedOutSeats.size > 0);
-      const forecasts = forecastScores({ ...fold, targets: completeTargets }, table);
-      forecastBySession.push({
-        sessionDate: fold.sessionDate,
-        maeLn: forecasts.map((forecast) => forecast.maeLn),
-        biasLn: forecasts.map((forecast) => forecast.biasLn),
-        spearman: forecasts.map((forecast) => forecast.spearman),
-      });
+      const forecasts = tryUngated(forecastFailures, fold.sessionDate, () =>
+        forecastScores({ ...fold, targets: completeTargets }, table)
+      );
+      if (forecasts !== null) {
+        forecastBySession.push({
+          sessionDate: fold.sessionDate,
+          maeLn: forecasts.map((forecast) => forecast.maeLn),
+          biasLn: forecasts.map((forecast) => forecast.biasLn),
+          spearman: forecasts.map((forecast) => forecast.spearman),
+        });
+      }
       const detail = rangeCoverageDetail({ ...fold, targets: completeTargets }, table);
       common.ranged += detail.common.ranged;
       common.lognormalInside += detail.common.lognormalInside;
@@ -338,10 +355,10 @@ async function main() {
         unranged.set(method, unranged.get(method)! + detail.picked - detail[method].ranged);
         addCoverage(entry.pooled, complete);
         if (fold.sessionDate === newestGated.sessionDate) addCoverage(entry.newest, complete);
-        addCoverage(
-          redactedCoverage.get(method)!,
+        const redacted = tryUngated(redactedCoverageFailures, fold.sessionDate, () =>
           rangeCoverage({ ...fold, targets: redactedTargets }, table, method)
         );
+        if (redacted !== null) addCoverage(redactedCoverage.get(method)!, redacted);
       }
     }
 
@@ -424,10 +441,12 @@ async function main() {
       const entry = redactedCoverage.get(method)!;
       console.log(`  range ${method}: ${pct(share(entry))} (${entry.inside}/${entry.picked})`);
     }
+    printUngatedFailures("range coverage", redactedCoverageFailures);
   });
 
   await printUngatedSections({
     forecastBySession,
+    forecastFailures,
     newestFold: scoredFolds.at(-1) ?? null,
     landNames,
     priceByDraft,

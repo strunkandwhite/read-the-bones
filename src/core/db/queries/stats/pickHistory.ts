@@ -6,6 +6,7 @@
 import type { Client } from "@libsql/client";
 import { parseBannedCards } from "../helpers";
 import { statsPhaseFilter } from "../../../draftPhases";
+import { cardNameKey } from "../../../cardNames";
 
 const DISTRIBUTION_BUCKET_COUNT = 15;
 const DISTRIBUTION_BUCKET_SIZE = 30;
@@ -84,7 +85,11 @@ export async function getPickHistory(
 
   const pickHistory: PickHistoryEntry[] = [];
   const distribution = Array(DISTRIBUTION_BUCKET_COUNT).fill(0);
-  const cardNameLower = cardName.toLowerCase();
+  // Bans match by cardNameKey, as pick stats and the card table do, so a
+  // double-faced card banned by its front face counts as banned.
+  const cardKey = cardNameKey(cardName);
+  const isBannedIn = (bannedCardsJson: string | null) =>
+    [...parseBannedCards(bannedCardsJson)].some((name) => cardNameKey(name) === cardKey);
   let timesBanned = 0;
 
   const draftIdsAlreadySeen = new Set<string>();
@@ -93,8 +98,7 @@ export async function getPickHistory(
     draftIdsAlreadySeen.add(row.draft_id as string);
 
     // Skip drafts where this card was banned
-    const bannedSet = parseBannedCards(row.banned_cards as string | null);
-    if (bannedSet.has(cardNameLower)) {
+    if (isBannedIn(row.banned_cards as string | null)) {
       timesBanned++;
       continue;
     }
@@ -133,8 +137,7 @@ export async function getPickHistory(
 
   for (const row of allDraftsResult.rows) {
     if (draftIdsAlreadySeen.has(row.draft_id as string)) continue;
-    const bannedSet = parseBannedCards(row.banned_cards as string | null);
-    if (bannedSet.has(cardNameLower)) {
+    if (isBannedIn(row.banned_cards as string | null)) {
       timesBanned++;
     }
   }
