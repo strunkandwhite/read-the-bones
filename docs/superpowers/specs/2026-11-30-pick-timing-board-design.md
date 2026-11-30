@@ -413,3 +413,47 @@ but a consistent direction. And in drafts with a redacted seat every
 prediction reads high (overdue cards: 12.9% predicted, 7.9% observed), because
 a card the redacted seat took is recorded as never taken; the numbers shown
 during such a draft overstate the risk by about that much.
+
+## Amendments from the final review (2026-11-30)
+
+Four things the whole-branch review changed. Where they differ from the
+sections above, these win.
+
+**The timing pick (amends §1 and §5).** Gone-by-next-pick is measured from one
+pick: the last pick of the asking seat's current-or-next run of consecutive
+own picks. If the seat is on the clock for a single pick, that is the current
+pick, as §1 describes. If another seat is on the clock, it is the asking
+seat's next own pick — §1's formula counted from the draft's current pick
+whoever owned it, which left out the picks before the seat's turn and read 0%
+one pick before it. If the seat picks twice or more in a row, it is the last
+of those picks, because nobody else picks in between and the run is one
+decision; §1's "a window of 0 gives 0%" therefore no longer appears on screen.
+The window is the other seats' picks between the timing pick and the seat's
+following turn, and overdue is judged at the timing pick. The card table's
+header shows the timing pick; the ranked endpoint returns it as `timing_pick`.
+This is the quantity the session report scores (the seat on the clock at that
+pick), so the gates cover every number shown.
+
+**Overdue wording (amends §5).** The skill does not say an overdue card is
+still there "about four times in five" — that was the pre-build estimate at a
+fixed horizon. It quotes the card's own number and gives the measured run-wide
+figure as context: overdue cards were taken before the next turn about one
+time in eight. Overdue cards at the same horizon all share one rate, so the
+number cannot rank them against each other.
+
+**Newest-session gates (amends §6).** Gates score only drafts with no redacted
+seat, so a session in which every pod has one cannot be scored. The two
+newest-session gates use the newest scored session that has such a draft, and
+the report prints the date used and any newer sessions it skipped. No
+tolerance changed.
+
+**Base rate by exact round (corrects the build to §6).** The first measured
+run bucketed the base rate by five-round stage; §6 says the same round. Keyed
+on the exact round (falling back to the five-round cell, then the overall
+rate, where an exact-round cell has under 200 earlier rows), the base-rate
+figures in the table above become: pooled log loss 0.1226 vs 0.1399,
+difference [−0.0190, −0.0157]; newest session 0.1465 vs 0.1685. Every gate
+still passes and no model number moved.
+
+**Usual range with no draft selected.** It is clipped to the longest draft in
+the history (540 picks at the time of writing) rather than a fixed 450.
