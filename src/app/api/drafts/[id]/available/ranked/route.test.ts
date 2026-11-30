@@ -78,131 +78,49 @@ describe("GET /api/drafts/[id]/available/ranked", () => {
     expect(queries.rankAvailableCards).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }));
   });
 
-  it("silently ignores unrecognized sort_by values without enabling worth (documented quirk)", async () => {
-    vi.mocked(queries.rankAvailableCards).mockResolvedValue(emptyResult);
-    const res = await GET(makeRequest("tarkir", { before_pick_n: "50", sort_by: "bogus" }), {
-      params: Promise.resolve({ id: "tarkir" }),
-    });
-    expect(res.status).toBe(200);
-    const callArgs = vi.mocked(queries.rankAvailableCards).mock.calls[0][0];
-    expect(callArgs.sort_by).toBeUndefined();
-    expect(callArgs.include_worth).toBeUndefined();
-  });
+  it.each(["bogus", "pick_value", "first_pick_score"])(
+    "silently ignores unrecognized sort_by value %s without enabling timing (documented quirk)",
+    async (sortBy) => {
+      vi.mocked(queries.rankAvailableCards).mockResolvedValue(emptyResult);
+      const res = await GET(makeRequest("tarkir", { before_pick_n: "50", sort_by: sortBy }), {
+        params: Promise.resolve({ id: "tarkir" }),
+      });
+      expect(res.status).toBe(200);
+      const callArgs = vi.mocked(queries.rankAvailableCards).mock.calls[0][0];
+      expect(callArgs.sort_by).toBeUndefined();
+      expect(callArgs.include_timing).toBeUndefined();
+    }
+  );
 
-  describe("worth-model params (dev environment)", () => {
-    it("passes seat, committed_colors, and the new sort_by values with include_worth", async () => {
+  describe("timing params (dev environment)", () => {
+    it("passes seat and sort_by=gone_by_next_pick with include_timing", async () => {
       vi.mocked(queries.rankAvailableCards).mockResolvedValue(emptyResult);
       const res = await GET(
-        makeRequest("tarkir", {
-          before_pick_n: "50",
-          seat: "3",
-          committed_colors: "UR",
-          sort_by: "pick_value",
-        }),
+        makeRequest("tarkir", { before_pick_n: "50", seat: "3", sort_by: "gone_by_next_pick" }),
         { params: Promise.resolve({ id: "tarkir" }) }
       );
       expect(res.status).toBe(200);
       expect(queries.rankAvailableCards).toHaveBeenCalledWith(
-        expect.objectContaining({
-          seat: 3,
-          committed_colors: "UR",
-          sort_by: "pick_value",
-          include_worth: true,
-        })
+        expect.objectContaining({ seat: 3, sort_by: "gone_by_next_pick", include_timing: true })
       );
     });
 
-    it("enables worth when only seat is provided", async () => {
+    it("enables timing when only seat is provided", async () => {
       vi.mocked(queries.rankAvailableCards).mockResolvedValue(emptyResult);
-      await GET(makeRequest("tarkir", { before_pick_n: "50", seat: "7" }), {
+      await GET(makeRequest("tarkir", { before_pick_n: "50", seat: "2" }), {
         params: Promise.resolve({ id: "tarkir" }),
       });
       expect(queries.rankAvailableCards).toHaveBeenCalledWith(
-        expect.objectContaining({
-          seat: 7,
-          sort_by: undefined,
-          include_worth: true,
-        })
+        expect.objectContaining({ seat: 2, include_timing: true })
       );
     });
 
-    it("accepts first_pick_score as a sort_by value alongside committed_colors", async () => {
-      vi.mocked(queries.rankAvailableCards).mockResolvedValue(emptyResult);
-      await GET(
-        makeRequest("tarkir", {
-          before_pick_n: "50",
-          sort_by: "first_pick_score",
-          committed_colors: "",
-        }),
-        { params: Promise.resolve({ id: "tarkir" }) }
-      );
-      expect(queries.rankAvailableCards).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sort_by: "first_pick_score",
-          committed_colors: "",
-          include_worth: true,
-        })
-      );
-    });
-
-    it("rejects first_pick_score without committed_colors with 400", async () => {
-      const response = await GET(
-        makeRequest("tarkir", { before_pick_n: "50", sort_by: "first_pick_score" }),
-        { params: Promise.resolve({ id: "tarkir" }) }
-      );
-      expect(response.status).toBe(400);
-      expect((await response.json()).error).toBe(
-        "sort_by=first_pick_score requires committed_colors"
-      );
-      expect(queries.rankAvailableCards).not.toHaveBeenCalled();
-    });
-
-    it("rejects duplicate committed_colors letters with 400", async () => {
-      const response = await GET(
-        makeRequest("tarkir", { before_pick_n: "50", committed_colors: "WW" }),
-        { params: Promise.resolve({ id: "tarkir" }) }
-      );
-      expect(response.status).toBe(400);
-    });
-
-    it("rejects a non-positive seat with 400", async () => {
-      const response = await GET(makeRequest("tarkir", { before_pick_n: "50", seat: "-3" }), {
+    it("rejects seat < 1 with 400", async () => {
+      const res = await GET(makeRequest("tarkir", { before_pick_n: "50", seat: "0" }), {
         params: Promise.resolve({ id: "tarkir" }),
       });
-      expect(response.status).toBe(400);
-      expect((await response.json()).error).toBe("seat must be a positive integer (1-indexed)");
+      expect(res.status).toBe(400);
     });
-
-    it("treats empty committed_colors as valid (uncommitted state)", async () => {
-      vi.mocked(queries.rankAvailableCards).mockResolvedValue(emptyResult);
-      const res = await GET(makeRequest("tarkir", { before_pick_n: "50", committed_colors: "" }), {
-        params: Promise.resolve({ id: "tarkir" }),
-      });
-      expect(res.status).toBe(200);
-      expect(queries.rankAvailableCards).toHaveBeenCalledWith(
-        expect.objectContaining({
-          committed_colors: "",
-          include_worth: true,
-        })
-      );
-    });
-
-    it.each(["WUB", "XY", "ur"])(
-      "rejects invalid committed_colors %j with 400",
-      async (committedColors) => {
-        const res = await GET(
-          makeRequest("tarkir", {
-            before_pick_n: "50",
-            committed_colors: committedColors,
-          }),
-          { params: Promise.resolve({ id: "tarkir" }) }
-        );
-        expect(res.status).toBe(400);
-        const body = await res.json();
-        expect(body.error).toBe("committed_colors must be at most two distinct letters from WUBRG");
-        expect(queries.rankAvailableCards).not.toHaveBeenCalled();
-      }
-    );
   });
 
   describe("production gating (NODE_ENV, not Host header)", () => {
@@ -212,7 +130,7 @@ describe("GET /api/drafts/[id]/available/ranked", () => {
     });
 
     async function importProductionRoute() {
-      // WORTH_ENABLED is read at module load, so re-import under the stub.
+      // TIMING_ENABLED is read at module load, so re-import under the stub.
       vi.stubEnv("NODE_ENV", "production");
       vi.resetModules();
       const freshQueries = await import("@/core/db/queries");
@@ -221,21 +139,19 @@ describe("GET /api/drafts/[id]/available/ranked", () => {
       return { productionGet, freshQueries };
     }
 
-    it.each<Record<string, string>>([
-      { seat: "1" },
-      { committed_colors: "UR" },
-      { sort_by: "pick_value" },
-      { sort_by: "first_pick_score" },
-    ])("returns 400 for worth params %j in production", async (params) => {
-      const { productionGet, freshQueries } = await importProductionRoute();
-      const res = await productionGet(makeRequest("tarkir", { before_pick_n: "50", ...params }), {
-        params: Promise.resolve({ id: "tarkir" }),
-      });
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toBe("worth model is not available in production");
-      expect(freshQueries.rankAvailableCards).not.toHaveBeenCalled();
-    });
+    it.each<Record<string, string>>([{ seat: "1" }, { sort_by: "gone_by_next_pick" }])(
+      "returns 400 for timing params %j in production",
+      async (params) => {
+        const { productionGet, freshQueries } = await importProductionRoute();
+        const res = await productionGet(makeRequest("tarkir", { before_pick_n: "50", ...params }), {
+          params: Promise.resolve({ id: "tarkir" }),
+        });
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.error).toBe("timing fields are not available in production");
+        expect(freshQueries.rankAvailableCards).not.toHaveBeenCalled();
+      }
+    );
 
     it("still serves plain rankings in production", async () => {
       const { productionGet, freshQueries } = await importProductionRoute();
@@ -248,10 +164,10 @@ describe("GET /api/drafts/[id]/available/ranked", () => {
         expect.objectContaining({ sort_by: "win_rate" })
       );
       const callArgs = vi.mocked(freshQueries.rankAvailableCards).mock.calls[0][0];
-      expect(callArgs.include_worth).toBeUndefined();
+      expect(callArgs.include_timing).toBeUndefined();
     });
 
-    it("keeps ignoring OLD invalid sort_by values in production (quirk unchanged)", async () => {
+    it("keeps ignoring invalid sort_by values in production (quirk unchanged)", async () => {
       const { productionGet, freshQueries } = await importProductionRoute();
       const res = await productionGet(
         makeRequest("tarkir", { before_pick_n: "50", sort_by: "bogus" }),
@@ -260,7 +176,7 @@ describe("GET /api/drafts/[id]/available/ranked", () => {
       expect(res.status).toBe(200);
       const callArgs = vi.mocked(freshQueries.rankAvailableCards).mock.calls[0][0];
       expect(callArgs.sort_by).toBeUndefined();
-      expect(callArgs.include_worth).toBeUndefined();
+      expect(callArgs.include_timing).toBeUndefined();
     });
   });
 });

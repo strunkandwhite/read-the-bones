@@ -13,15 +13,17 @@ import {
 import { getAvailableCards } from "../picks";
 import { getDraftMeta } from "../drafts";
 import { statsPhaseFilter } from "../../../draftPhases";
-import { getWorthTable } from "./worth";
+import { getTimingModel } from "./timing";
 import { round3 } from "../../../utils";
 import { pickScore, type DraftObservation } from "../../../pickScore";
 import { sessionsAgoByDraft } from "../../../draftSessions";
 import { wilsonInterval } from "../../../wilsonInterval";
 import { DEFAULT_POOL_SIZE } from "../../../types";
 import { MIN_SAMPLE_SIZE } from "../../../constants";
-import { colorFlag, overdueDanger, pairSupply, type WorthCard } from "../../../worthModel";
-import { derivePickSeat, getTotalPicks, picksUntilNextTurn } from "../../../snakeDraft";
+import { clipRange, goneByNextPick } from "../../../pickTiming";
+import type { CardTiming } from "../../../timingTable";
+import { cardNameKey } from "../../../cardNames";
+import { getTotalPicks, picksUntilNextTurn } from "../../../snakeDraft";
 
 export interface RankAvailableCardsParams {
   draft_id: string;
@@ -30,17 +32,11 @@ export interface RankAvailableCardsParams {
   type_contains?: string;
   deck_colors?: string;
   limit?: number;
-  sort_by?: "geomean_pick" | "win_rate" | "play_rate" | "pick_value" | "first_pick_score";
-  /** Seat whose snake schedule defines the danger horizon and supply slots. */
+  sort_by?: "geomean_pick" | "win_rate" | "play_rate" | "gone_by_next_pick";
+  /** Seat whose snake schedule defines the window to its next turn. */
   seat?: number;
-  /**
-   * Commitment state for color_flag: "" (uncommitted), one WUBRG letter
-   * (one color locked), or two (pair locked). Presence of the param — even
-   * as "" — turns on color_flag/first_pick_score per row.
-   */
-  committed_colors?: string;
-  /** Dev-only worth-model fields (same gating shape as the /api/cards/worth env gate). */
-  include_worth?: boolean;
+  /** Dev-only timing fields (same gating shape as the /api/cards/timing env gate). */
+  include_timing?: boolean;
 }
 
 /**
@@ -58,57 +54,53 @@ export interface RankedCard {
   win_rate_ci: { lower: number; center: number; upper: number } | null;
   low_sample: boolean;
   win_rate_filtered: boolean;
-  // Worth-model fields (dev-only) — present only when include_worth is set.
-  worth?: number | null;
-  danger?: number | null;
-  pick_value?: number | null;
-  // Present only when include_worth AND committed_colors were both provided.
-  color_flag?: number | null;
-  first_pick_score?: number | null;
+  // Timing fields (dev-only) — present only when include_timing is set.
+  /** The card's usual pick range (10th–90th percentile), clipped to the draft. */
+  usual_range?: { low: number; high: number } | null;
+  /** Chance the card is gone before the asking seat's next turn. */
+  gone_by_next_pick?: number | null;
+  /** True when the card is past its usual pick position. */
+  overdue?: boolean | null;
 }
 
 export interface RankAvailableCardsResult {
   draft_id: string;
   before_pick_n: number;
   total_available: number;
-  /** Danger horizon used (picks). Present only when include_worth is set. */
+  /** Window to the next turn used (picks). Present only when include_timing is set. */
   horizon?: number;
-  /**
-   * Per two-color-pair obtainable count of positive-worth current-cube cards
-   * (supply/urgency signal, not a deck-quality prediction). Present only
-   * when include_worth is set.
-   */
-  pair_supply?: Record<string, number>;
   cards: RankedCard[];
 }
 
-// All ten two-color pairs in canonical WUBRG order (matches pairEdges keys).
-const WUBRG_PAIRS = ["WU", "WB", "WR", "WG", "UB", "UR", "UG", "BR", "BG", "RG"];
-
-interface WorthContext {
-  worthByName: Map<string, WorthCard>;
-  sigma: number;
-  kappa: number;
-  pairEdges: Record<string, number>;
+interface TimingContext {
+  timingByKey: Map<string, CardTiming>;
+  overdueHazard: number;
+  totalPicks: number;
+  /** Picks to the asking seat's next turn; null when it has none or the draft has no seats yet. */
+  picksUntilNextTurn: number | null;
+  /** Window reported as `horizon`: picks until the next turn, or the picks left when there is none. */
   horizon: number;
-  pairSupplyByPair: Record<string, number>;
 }
 
 /**
- * Assemble everything the worth-model row fields need: the worth table
- * (joined by card name), the danger horizon, and per-pair supply counts.
+ * Assemble what the timing row fields need: the unrounded timing model keyed
+ * for tolerant name lookup, and the seat-aware window to the next turn.
  * Returns null when the draft has no metadata row (defensive — available
  * cards for a nonexistent draft already short-circuit earlier).
  */
-async function buildWorthContext(
+async function buildTimingContext(
   client: Client,
   params: RankAvailableCardsParams
-): Promise<WorthContext | null> {
+): Promise<TimingContext | null> {
   const meta = await getDraftMeta(client, params.draft_id);
   if (!meta) return null;
 
-  const worthTable = await getWorthTable();
-  const { sigma, kappa, pairEdges } = worthTable.model;
+  const timingTable = await getTimingModel();
+  const timingByKey = new Map<string, CardTiming>();
+  for (const [cardName, timing] of timingTable.cards) {
+    timingByKey.set(cardNameKey(cardName), timing);
+  }
+
   const snakeOpts = {
     numSeats: meta.numSeats,
     picksPerPlayer: meta.picksPerPlayer,
@@ -116,68 +108,31 @@ async function buildWorthContext(
   };
   const totalPicks = getTotalPicks(meta.numSeats, meta.picksPerPlayer);
 
-  // Horizon semantics (off-by-one decision): before_pick_n is the pick ABOUT
-  // to be made. Danger asks "if I pass this card at before_pick_n, does it
-  // survive until I act again?" — so the current pick counts as already
-  // spent, and the horizon runs to the seat's NEXT turn:
-  // picksUntilNextTurn(before_pick_n, seat). Seat 1 at before_pick_n = 1 with
-  // 10 seats next acts at pick 20 → horizon 19, not 0 ("you are picking
-  // right now") and not 20. When the seat never picks again the horizon
-  // degrades to all remaining picks after the current one.
+  // before_pick_n is the pick ABOUT to be made. The chance a card is gone asks
+  // "if I pass it at before_pick_n, does it survive until I act again?", so
+  // the window runs to the seat's NEXT turn: seat 1 at pick 1 with 10 seats
+  // next acts at pick 20, 19 picks away. Without a seat, any seat acts again
+  // within one full snake turn (2 × numSeats picks).
+  let picksUntilNextTurnValue: number | null;
   let horizon: number;
   if (params.seat !== undefined) {
-    horizon =
-      picksUntilNextTurn(params.before_pick_n, params.seat, snakeOpts) ??
-      Math.max(totalPicks - params.before_pick_n, 0);
+    picksUntilNextTurnValue = picksUntilNextTurn(params.before_pick_n, params.seat, snakeOpts);
+    horizon = picksUntilNextTurnValue ?? Math.max(totalPicks - params.before_pick_n, 0);
   } else {
-    // One full snake turn: any seat acts again within 2 × numSeats picks.
-    horizon = 2 * meta.numSeats;
+    picksUntilNextTurnValue = 2 * meta.numSeats;
+    horizon = picksUntilNextTurnValue;
   }
-
-  // The seat's future pick slots (including before_pick_n itself when it is
-  // the seat's own pick) drive pair supply. Without a seat, use a generic
-  // one-slot-every-2×numSeats schedule starting at the current pick.
-  const slots: number[] = [];
-  if (params.seat !== undefined) {
-    for (let pickN = params.before_pick_n; pickN <= totalPicks; pickN++) {
-      if (derivePickSeat(pickN, snakeOpts).seat === params.seat) {
-        slots.push(pickN);
-      }
-    }
-  } else {
-    const stride = 2 * meta.numSeats;
-    for (let pickN = params.before_pick_n; pickN <= totalPicks; pickN += stride) {
-      slots.push(pickN);
-    }
-  }
-
-  // Pair supply is a live-market metric: current-cube, positive-worth,
-  // priced cards only. A pair's pool is cards whose identity fits inside the
-  // pair — which includes colorless (empty identity fits every pair).
-  const supplyCards = worthTable.cards.filter(
-    (card) =>
-      card.in_current_cube &&
-      card.worth !== null &&
-      card.worth > 0 &&
-      card.geomean !== null &&
-      card.geomean > 0
-  );
-  const pairSupplyByPair: Record<string, number> = {};
-  for (const pair of WUBRG_PAIRS) {
-    const pairCards = supplyCards
-      .filter((card) => [...card.colors].every((color) => pair.includes(color)))
-      .map((card) => ({ worth: card.worth!, geo: card.geomean! }));
-    pairSupplyByPair[pair] =
-      sigma > 0 ? pairSupply(pairCards, slots, params.before_pick_n, sigma) : 0;
+  // An unconfigured draft (0 seats) has no turns to wait for.
+  if (picksUntilNextTurnValue !== null && picksUntilNextTurnValue <= 0) {
+    picksUntilNextTurnValue = null;
   }
 
   return {
-    worthByName: new Map(worthTable.cards.map((card) => [card.card_name, card])),
-    sigma,
-    kappa,
-    pairEdges,
+    timingByKey,
+    overdueHazard: timingTable.overdueHazard,
+    totalPicks,
+    picksUntilNextTurn: picksUntilNextTurnValue,
     horizon,
-    pairSupplyByPair,
   };
 }
 
@@ -210,7 +165,7 @@ export async function rankAvailableCards(
     };
   }
 
-  const worthContext = params.include_worth ? await buildWorthContext(client, params) : null;
+  const timingContext = params.include_timing ? await buildTimingContext(client, params) : null;
 
   const cardNames = available.cards.map((c) => c.card_name);
 
@@ -525,41 +480,22 @@ export async function rankAvailableCards(
       win_rate_filtered: winFiltered,
     };
 
-    if (worthContext) {
-      const worthCard = worthContext.worthByName.get(cardName);
-      const worth = worthCard?.worth ?? null;
-      // Danger uses the worth table's geomean (all-drafts, unpicked-penalty
-      // convention), not this query's pool-filtered geomean_pick.
-      const worthGeomean = worthCard?.geomean ?? null;
-      // The loss window is picks strictly between now and the seat's next
-      // turn: pick (before_pick_n + horizon) is the seat acting again, not a
-      // chance for an opponent to take the card.
-      const dangerWindow = Math.max(worthContext.horizon - 1, 0);
-      const dangerValue =
-        worthGeomean !== null && worthGeomean > 0 && worthContext.sigma > 0 && dangerWindow > 0
-          ? overdueDanger(params.before_pick_n, dangerWindow, worthGeomean, worthContext.sigma)
-          : worthGeomean !== null && worthGeomean > 0 && worthContext.sigma > 0
-            ? 0
-            : null;
-      rankedCard.worth = worth;
-      rankedCard.danger = dangerValue;
-      rankedCard.pick_value = worth !== null && dangerValue !== null ? worth * dangerValue : null;
-
-      if (params.committed_colors !== undefined) {
-        // colorFlag needs the card's color identity — unknown to the worth
-        // table means no flag, not a zero flag.
-        const flag = worthCard
-          ? colorFlag(
-              worthCard.colors,
-              worthContext.pairEdges,
-              { committed: params.committed_colors },
-              worthContext.kappa
-            )
-          : null;
-        rankedCard.color_flag = flag;
-        rankedCard.first_pick_score =
-          rankedCard.pick_value !== null && flag !== null ? rankedCard.pick_value + flag : null;
-      }
+    if (timingContext) {
+      const timing = timingContext.timingByKey.get(cardNameKey(cardName));
+      const gone = timing
+        ? goneByNextPick({
+            pick: params.before_pick_n,
+            picksUntilNextTurn: timingContext.picksUntilNextTurn,
+            geomean: timing.geomean,
+            sigma: timing.sigma,
+            overdueHazard: timingContext.overdueHazard,
+          })
+        : null;
+      rankedCard.usual_range = timing?.range
+        ? clipRange(timing.range, timingContext.totalPicks)
+        : null;
+      rankedCard.gone_by_next_pick = gone?.probability ?? null;
+      rankedCard.overdue = gone?.overdue ?? null;
     }
 
     rankedCards.push(rankedCard);
@@ -567,14 +503,14 @@ export async function rankAvailableCards(
 
   // Sort
   rankedCards.sort((a, b) => {
-    if (sortBy === "pick_value" || sortBy === "first_pick_score") {
-      // Higher score first, nulls (and rows computed without worth) last.
-      const aScore = a[sortBy] ?? null;
-      const bScore = b[sortBy] ?? null;
-      if (aScore === null && bScore === null) return a.geomean_pick - b.geomean_pick;
-      if (aScore === null) return 1;
-      if (bScore === null) return -1;
-      return bScore - aScore;
+    if (sortBy === "gone_by_next_pick") {
+      // Likeliest to be gone first, nulls (and rows computed without timing) last.
+      const aGone = a.gone_by_next_pick ?? null;
+      const bGone = b.gone_by_next_pick ?? null;
+      if (aGone === null && bGone === null) return a.geomean_pick - b.geomean_pick;
+      if (aGone === null) return 1;
+      if (bGone === null) return -1;
+      return bGone - aGone;
     }
     if (sortBy === "win_rate") {
       // Higher win rate first, nulls last
@@ -599,9 +535,8 @@ export async function rankAvailableCards(
     total_available: available.cards.length,
     cards: rankedCards.slice(0, limit),
   };
-  if (worthContext) {
-    result.horizon = worthContext.horizon;
-    result.pair_supply = worthContext.pairSupplyByPair;
+  if (timingContext) {
+    result.horizon = timingContext.horizon;
   }
   return result;
 }

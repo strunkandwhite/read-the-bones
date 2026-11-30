@@ -3,18 +3,16 @@ import * as queries from "@/core/db/queries";
 import { intParam, requiredIntParam } from "@/app/api/_utils";
 import { withApiErrors } from "@/app/api/_lib/withApiErrors";
 
-// Worth-model fields (worth/danger/pick_value, seat horizons, color flags)
+// Timing fields (usual_range, gone_by_next_pick, overdue, seat horizons)
 // are only available in non-production environments. Using an env check
 // rather than trusting the client-supplied Host header, which can be spoofed
 // and also appears in server/CDN logs when used for auth decisions.
-const WORTH_ENABLED = process.env.NODE_ENV !== "production";
+const TIMING_ENABLED = process.env.NODE_ENV !== "production";
 
 const LEGACY_SORT_VALUES = ["geomean_pick", "win_rate", "play_rate"] as const;
-const WORTH_SORT_VALUES = ["pick_value", "first_pick_score"] as const;
-const ALL_SORT_VALUES = [...LEGACY_SORT_VALUES, ...WORTH_SORT_VALUES] as const;
+const TIMING_SORT_VALUES = ["gone_by_next_pick"] as const;
+const ALL_SORT_VALUES = [...LEGACY_SORT_VALUES, ...TIMING_SORT_VALUES] as const;
 type SortBy = (typeof ALL_SORT_VALUES)[number];
-
-const WUBRG = "WUBRG";
 
 export const GET = withApiErrors(
   async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
@@ -36,26 +34,8 @@ export const GET = withApiErrors(
       );
     }
 
-    const committedColorsRaw = searchParams.get("committed_colors");
-    let committedColors: string | undefined;
-    if (committedColorsRaw !== null) {
-      // "" is a valid state (uncommitted); anything longer than a pair or
-      // outside WUBRG is a caller error.
-      const isValid =
-        committedColorsRaw.length <= 2 &&
-        [...committedColorsRaw].every((letter) => WUBRG.includes(letter)) &&
-        new Set(committedColorsRaw).size === committedColorsRaw.length;
-      if (!isValid) {
-        return NextResponse.json(
-          { error: "committed_colors must be at most two distinct letters from WUBRG" },
-          { status: 400 }
-        );
-      }
-      committedColors = committedColorsRaw;
-    }
-
     // Unrecognized legacy sort_by values silently fall through to undefined
-    // rather than erroring. Only the two worth-model values participate in
+    // rather than erroring. Only the timing sort value participates in
     // the production gating rule below.
     const rawSortBy = searchParams.get("sort_by");
     const sortBy =
@@ -63,24 +43,11 @@ export const GET = withApiErrors(
         ? (rawSortBy as SortBy)
         : undefined;
 
-    const worthRequested =
-      sortBy === "pick_value" ||
-      sortBy === "first_pick_score" ||
-      seat !== undefined ||
-      committedColors !== undefined;
-    if (worthRequested && !WORTH_ENABLED) {
-      // Explicit rejection beats silently downgrading to a non-worth ranking.
+    const timingRequested = sortBy === "gone_by_next_pick" || seat !== undefined;
+    if (timingRequested && !TIMING_ENABLED) {
+      // Explicit rejection beats silently downgrading to a non-timing ranking.
       return NextResponse.json(
-        { error: "worth model is not available in production" },
-        { status: 400 }
-      );
-    }
-
-    if (sortBy === "first_pick_score" && committedColors === undefined) {
-      // Without a commitment state every first_pick_score is null and the
-      // sort would silently fall back to geomean order.
-      return NextResponse.json(
-        { error: "sort_by=first_pick_score requires committed_colors" },
+        { error: "timing fields are not available in production" },
         { status: 400 }
       );
     }
@@ -94,8 +61,7 @@ export const GET = withApiErrors(
       limit: Math.max(1, Math.min(Number(searchParams.get("limit")) || 50, 1000)),
       sort_by: sortBy,
       seat,
-      committed_colors: committedColors,
-      include_worth: (WORTH_ENABLED && worthRequested) || undefined,
+      include_timing: (TIMING_ENABLED && timingRequested) || undefined,
     });
     return NextResponse.json(result, {
       headers: { "Cache-Control": "public, s-maxage=60" },
