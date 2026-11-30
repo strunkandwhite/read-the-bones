@@ -7,6 +7,7 @@ import type { CardPick, CardStats } from "./types";
 import { groupBy } from "./utils";
 import { pickScore, type DraftObservation } from "./pickScore";
 import { cardNameKey } from "./cardNames";
+import { cardSpread } from "./pickTiming";
 
 /**
  * Number of buckets for pick distribution histogram.
@@ -15,13 +16,19 @@ import { cardNameKey } from "./cardNames";
 export const DISTRIBUTION_BUCKET_COUNT = 15;
 export const DISTRIBUTION_BUCKET_SIZE = 30;
 
+export type CardTimingOptions = {
+  /** Pooled ln-pick spread across non-land cards; see pooledSpread. */
+  pooledSigma: number;
+};
+
 /**
  * Calculate stats for a single card from its picks.
  */
 function calculateSingleCardStats(
   cardName: string,
   cardPicks: CardPick[],
-  sessionsAgoByDraftId: Map<string, number>
+  sessionsAgoByDraftId: Map<string, number>,
+  timing?: CardTimingOptions
 ): CardStats {
   // Group by draft: the score treats each draft as one observation, and a
   // draft that took at least one copy contributes only the copies it took.
@@ -49,6 +56,10 @@ function calculateSingleCardStats(
   // is how a card with no pick score is represented (see the new-card stubs in
   // getCards.ts); pickScore's 0 would sort such a card first.
   const weightedGeomean = observations.length > 0 ? pickScore(observations) : Infinity;
+
+  // Spread is computed from the observations behind weightedGeomean so the
+  // two always describe the same drafts.
+  const includeSpread = timing !== undefined && timing.pooledSigma > 0 && observations.length > 0;
 
   // Count unique drafts (times available)
   const uniqueDrafts = new Set(cardPicks.map((p) => p.draftId));
@@ -82,6 +93,7 @@ function calculateSingleCardStats(
     draftsPickedIn,
     maxCopiesInDraft,
     colors,
+    ...(includeSpread && { pickSpread: cardSpread(observations, timing.pooledSigma) }),
   };
 }
 
@@ -90,11 +102,13 @@ function calculateSingleCardStats(
  *
  * @param picks - All card picks across all drafts
  * @param sessionsAgoByDraftId - How many drafting sessions back each draft is
+ * @param timing - When given with a positive pooled spread, each card also carries pickSpread
  * @returns Array of CardStats sorted by weightedGeomean (lower = better)
  */
 export function calculateCardStats(
   picks: CardPick[],
-  sessionsAgoByDraftId: Map<string, number>
+  sessionsAgoByDraftId: Map<string, number>,
+  timing?: CardTimingOptions
 ): CardStats[] {
   if (picks.length === 0) return [];
 
@@ -105,7 +119,7 @@ export function calculateCardStats(
   for (const [, cardPicks] of picksByCard) {
     // Use the first occurrence's cardName for display (preserves original casing)
     const displayName = cardPicks[0].cardName;
-    stats.push(calculateSingleCardStats(displayName, cardPicks, sessionsAgoByDraftId));
+    stats.push(calculateSingleCardStats(displayName, cardPicks, sessionsAgoByDraftId, timing));
   }
 
   // Sort by weightedGeomean ascending (lower = picked earlier = better)

@@ -277,6 +277,40 @@ describe("getCards", () => {
     expect(cancel!.weightedGeomean).toBeGreaterThan(counterspell!.weightedGeomean);
   });
 
+  describe("pickSpread", () => {
+    const twoDraftSetup = (pickRows: ReturnType<typeof pickRow>[]) =>
+      setupMockExecute({
+        draftRows: [draftRow("d1"), draftRow("d2", { date: "2026-02-01" })],
+        pickRows,
+        cubeCardRows: [cubeCardRow(1, 1, "Counterspell"), cubeCardRow(1, 2, "Cancel")],
+        cubeSizeRows: [cubeSizeRow(1, 200)],
+      });
+
+    it("returns pickSpread only when includeTiming is set", async () => {
+      twoDraftSetup([
+        pickRow("d1", "Counterspell", 3, 1, 1),
+        pickRow("d2", "Counterspell", 9, 2, 1),
+        pickRow("d1", "Cancel", 20, 3, 2),
+        pickRow("d2", "Cancel", 40, 4, 2),
+      ]);
+
+      const without = await getCards({});
+      const withTiming = await getCards({ includeTiming: true });
+
+      for (const card of without.cards) expect("pickSpread" in card).toBe(false);
+      const counterspell = withTiming.cards.find((c) => c.cardName === "Counterspell");
+      expect(counterspell!.pickSpread).toBeGreaterThan(0);
+    });
+
+    it("omits pickSpread when the selection is a single draft", async () => {
+      twoDraftSetup([pickRow("d1", "Counterspell", 3, 1, 1), pickRow("d1", "Cancel", 20, 3, 2)]);
+
+      const result = await getCards({ draftIds: ["d1"], includeTiming: true });
+
+      for (const card of result.cards) expect(card.pickSpread).toBeUndefined();
+    });
+  });
+
   it("weights a card's pick score by each draft's date, not just relative order", async () => {
     // Regression test for the session-ordinal wiring in getCards.ts (feeds
     // sessionsAgoByDraft off draftMetadataMap's dates): a wrong date lookup

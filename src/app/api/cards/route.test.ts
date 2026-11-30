@@ -21,6 +21,7 @@ describe("GET /api/cards", () => {
       draftIds: ["draft-1", "draft-2"],
       activeDraft: undefined,
       poolAsOfDraft: undefined,
+      includeTiming: true,
     });
   });
 
@@ -34,6 +35,7 @@ describe("GET /api/cards", () => {
       draftIds: undefined,
       activeDraft: "active-1",
       poolAsOfDraft: "pool-1",
+      includeTiming: true,
     });
   });
 

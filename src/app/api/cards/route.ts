@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
       draftIds,
       activeDraft,
       poolAsOfDraft,
+      includeTiming: process.env.NODE_ENV !== "production",
     });
 
     // Cache forever at the edge — the ?v= param busts the cache on new ingestions.

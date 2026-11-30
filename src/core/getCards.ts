@@ -14,6 +14,8 @@ import {
   type ScryCard,
 } from "./types";
 import { calculateCardStats } from "./calculateStats";
+import { pooledSpread } from "./pickTiming";
+import { isFrontFaceLand } from "./cardTypes";
 import { sessionsAgoByDraft } from "./draftSessions";
 import { getClient, type Client } from "./db/client";
 import { computeIngestionHash } from "./db/sync/domains";
@@ -61,6 +63,8 @@ export type GetCardsParams = {
   activeDraft?: string;
   /** Use this draft's cube snapshot for pool filtering instead of the most recent */
   poolAsOfDraft?: string;
+  /** Also compute each card's pickSpread (local-only; absent from production payloads) */
+  includeTiming?: boolean;
 };
 
 export type CardStatsResponse = {
@@ -432,6 +436,23 @@ function buildCubeDisplayData(
 }
 
 /**
+ * Pooled ln-pick spread over the selected drafts' picked non-land cards.
+ * Lands are excluded the same way the worth model excludes them.
+ */
+function computePooledSigma(allPicks: CardPick[], scryfallDataMap: Map<string, ScryCard>): number {
+  const positionsByCard = new Map<string, number[]>();
+  for (const pick of allPicks) {
+    if (!pick.wasPicked || pick.pickPosition <= 0) continue;
+    const key = cardNameKey(pick.cardName);
+    if (isFrontFaceLand(scryfallDataMap.get(key)?.typeLine ?? "")) continue;
+    const positions = positionsByCard.get(key);
+    if (positions) positions.push(pick.pickPosition);
+    else positionsByCard.set(key, [pick.pickPosition]);
+  }
+  return pooledSpread(positionsByCard.values());
+}
+
+/**
  * Steps 8-11: Calculate stats, enrich with Scryfall data, filter to cube, create new card stubs.
  */
 function assembleCardStats(
@@ -439,10 +460,14 @@ function assembleCardStats(
   scryfallDataMap: Map<string, ScryCard>,
   currentCubeSet: Set<string>,
   currentCubeKeySet: Set<string>,
-  sessionsAgoByDraftId: Map<string, number>
+  sessionsAgoByDraftId: Map<string, number>,
+  includeTiming: boolean
 ): EnrichedCardStats[] {
   // 8. Calculate card stats
-  const stats = calculateCardStats(allPicks, sessionsAgoByDraftId);
+  const timing = includeTiming
+    ? { pooledSigma: computePooledSigma(allPicks, scryfallDataMap) }
+    : undefined;
+  const stats = calculateCardStats(allPicks, sessionsAgoByDraftId, timing);
 
   // 9. Enrich stats with Scryfall data
   const enrichedStats: EnrichedCardStats[] = stats.map((stat) => {
@@ -589,7 +614,8 @@ export async function getCards(params: GetCardsParams): Promise<CardStatsRespons
     scryfallDataMap,
     currentCubeSet,
     currentCubeKeySet,
-    sessionsAgo
+    sessionsAgo,
+    params.includeTiming ?? false
   );
 
   // Convert draftMetadata Map to plain object

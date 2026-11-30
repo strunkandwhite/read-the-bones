@@ -10,7 +10,10 @@ interface DraftPageProps {
 export default async function DraftPage({ params }: DraftPageProps) {
   const { id } = await params;
 
-  const [data, draftStats] = await Promise.all([getCards({}), getDraftStats()]);
+  const [data, draftStats] = await Promise.all([
+    getCards({ includeTiming: process.env.NODE_ENV !== "production" }),
+    getDraftStats(),
+  ]);
 
   return (
     <Suspense fallback={null}>

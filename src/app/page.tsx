@@ -13,7 +13,10 @@ export default async function Home() {
     );
   }
 
-  const [data, draftStats] = await Promise.all([getCards({}), getDraftStats()]);
+  const [data, draftStats] = await Promise.all([
+    getCards({ includeTiming: process.env.NODE_ENV !== "production" }),
+    getDraftStats(),
+  ]);
 
   return (
     <Suspense fallback={null}>

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { calculateCardStats } from "./calculateStats";
+import { cardSpread } from "./pickTiming";
 import type { CardPick } from "./types";
 
 /**
@@ -449,6 +450,49 @@ describe("calculateCardStats", () => {
 
       // When all values are invalid, return 0 as a sensible default
       expect(stats[0].weightedGeomean).toBe(0);
+    });
+  });
+
+  describe("pickSpread", () => {
+    const picks: CardPick[] = [
+      createPick({ cardName: "Card A", pickPosition: 4, draftId: "draft-1" }),
+      createPick({ cardName: "Card A", pickPosition: 12, draftId: "draft-2" }),
+      createPick({ cardName: "Card A", pickPosition: 30, draftId: "draft-3" }),
+    ];
+
+    it("adds pickSpread from the same observations as the pick score", () => {
+      const sessionsAgo = new Map([
+        ["draft-1", 0],
+        ["draft-2", 1],
+        ["draft-3", 2],
+      ]);
+      const expectedObservations = picks.map((pick) => ({
+        sessionsAgo: sessionsAgo.get(pick.draftId)!,
+        pickPositions: [pick.pickPosition],
+        poolSize: 0,
+      }));
+
+      const stats = calculateCardStats(picks, sessionsAgo, { pooledSigma: 0.5 });
+
+      expect(stats[0].pickSpread).toBeCloseTo(cardSpread(expectedObservations, 0.5), 10);
+    });
+
+    it("omits pickSpread without timing or without a pooled spread", () => {
+      expect(calculateCardStats(picks, oneSession(picks))[0].pickSpread).toBeUndefined();
+      expect(
+        calculateCardStats(picks, oneSession(picks), { pooledSigma: 0 })[0].pickSpread
+      ).toBeUndefined();
+    });
+
+    it("omits pickSpread for a card with no observations", () => {
+      const unknownOnly = [
+        createPick({ wasPicked: false, pickPosition: 540, positionUnknown: true }),
+      ];
+
+      const stats = calculateCardStats(unknownOnly, oneSession(unknownOnly), { pooledSigma: 0.5 });
+
+      expect(stats[0].weightedGeomean).toBe(Infinity);
+      expect(stats[0].pickSpread).toBeUndefined();
     });
   });
 });

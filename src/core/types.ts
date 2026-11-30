@@ -88,6 +88,8 @@ export type CardStats = {
   maxCopiesInDraft: number;
   /** Color identities associated with this card */
   colors: string[];
+  /** Shrunk spread of ln(pick position), same observations as weightedGeomean; localhost only */
+  pickSpread?: number;
   /** Game Play Win Rate (0-1), localhost only */
   gpwr?: number;
   /** Wilson confidence interval for GPWR */
