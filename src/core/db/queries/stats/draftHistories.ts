@@ -5,11 +5,10 @@
 
 import type { Client } from "@libsql/client";
 import { statsPhaseFilter } from "../../../draftPhases";
-import { cardNameKey } from "../../../cardNames";
 import { isFrontFaceLand } from "../../../cardTypes";
 import { getTotalPicks } from "../../../snakeDraft";
 import { DEFAULT_POOL_SIZE } from "../../../types";
-import { parseBannedCards, parseScryfallJson } from "../helpers";
+import { parseBannedCardKeys, parseScryfallJson } from "../helpers";
 
 export interface DraftHistory {
   draftId: string;
@@ -119,9 +118,7 @@ export async function loadDraftHistories(
     const highestPickN = picks.length > 0 ? picks[picks.length - 1].pickN : 0;
     const picksPerPlayer = storedPicksPerPlayer ?? Math.ceil(highestPickN / numSeats);
 
-    const bannedCardKeys = new Set(
-      [...parseBannedCards(row.banned_cards as string | null)].map(cardNameKey)
-    );
+    const bannedCardKeys = parseBannedCardKeys(row.banned_cards as string | null);
 
     return {
       draftId,

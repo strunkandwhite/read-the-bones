@@ -6,6 +6,7 @@ import type { Client } from "@libsql/client";
 import type { Card, ScryfallCardData } from "../schema";
 import type { ScryCard } from "../../types";
 import { inferDeckColor } from "../../inferDeckColor";
+import { cardNameKey } from "../../cardNames";
 
 // Re-export so callers that import LookupCardResult from here keep working.
 export type { LookupCardResult } from "../../scryfallApi";
@@ -18,14 +19,15 @@ export function placeholders(n: number): string {
 }
 
 /**
- * Parse banned cards JSON from database column.
- * Returns a lowercase Set for O(1) lookups, or an empty Set on null/malformed input.
+ * Parse banned cards JSON from database column into a Set of `cardNameKey`s
+ * (empty on null/malformed input). Test a card with `.has(cardNameKey(name))`:
+ * a ban list usually names a double-faced card by its front face only, while
+ * the pool stores the full "Front // Back" name, and the key is the form both
+ * reduce to.
  */
-export function parseBannedCards(json: string | null): Set<string> {
-  if (!json) return new Set();
+export function parseBannedCardKeys(json: string | null): Set<string> {
   try {
-    const names = JSON.parse(json) as string[];
-    return new Set(names.map((n) => n.toLowerCase()));
+    return new Set(parseBannedCardNames(json).map(cardNameKey));
   } catch {
     return new Set();
   }

@@ -10,6 +10,7 @@ import { addFloatedCard, removeFloatedCardByCardId } from "./db/queries/floatedC
 import { getAllSeatSettings, updateAutoPick } from "./db/queries/seatTokens";
 import { getDraftMeta } from "./db/queries/drafts";
 import { getLatestPickNumber } from "./db/queries/picks";
+import { cardNameKey } from "./cardNames";
 import { NotFoundError, ValidationError, ConflictError } from "./errors";
 import type { PickSource } from "./pickSource";
 
@@ -570,7 +571,7 @@ export async function processPick(
   // 1. Load draft metadata
   const meta = await getDraftMeta(client, input.draftId);
   if (!meta) throw new NotFoundError("Draft not found");
-  const { phase, numSeats, picksPerPlayer, bannedCards, doublePickAfterRound } = meta;
+  const { phase, numSeats, picksPerPlayer, bannedCardKeys, doublePickAfterRound } = meta;
 
   if (phase !== "drafting") {
     throw new ValidationError(`Draft is in '${phase}' phase, not 'drafting'`);
@@ -589,7 +590,7 @@ export async function processPick(
   }
 
   // 3. Validate card is available and not banned
-  if (bannedCards.has(input.cardName.toLowerCase())) {
+  if (bannedCardKeys.has(cardNameKey(input.cardName))) {
     throw new ValidationError(`${input.cardName} is banned`);
   }
   const availCheck = await getRemainingCopiesForPick(

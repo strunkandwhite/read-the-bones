@@ -146,6 +146,32 @@ describe("processPick", () => {
     ).rejects.toThrow("Lightning Bolt is banned");
   });
 
+  it("rejects a double-faced card banned by its front-face name", async () => {
+    mockDraftMeta(mockClient, { banned_cards: '["Brazen Borrower"]' });
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([{ latest: 0 }]));
+
+    await expect(
+      processPick(mockClient as never, {
+        ...baseInput,
+        seat: 1,
+        cardName: "Brazen Borrower // Petty Theft",
+      })
+    ).rejects.toThrow("Brazen Borrower // Petty Theft is banned");
+  });
+
+  it("rejects a double-faced card banned by its full name when picked by its front face", async () => {
+    mockDraftMeta(mockClient, { banned_cards: '["Brazen Borrower // Petty Theft"]' });
+    mockClient.execute.mockResolvedValueOnce(createQueryResult([{ latest: 0 }]));
+
+    await expect(
+      processPick(mockClient as never, {
+        ...baseInput,
+        seat: 1,
+        cardName: "Brazen Borrower",
+      })
+    ).rejects.toThrow("Brazen Borrower is banned");
+  });
+
   it("rejects card not in this draft's cube (zero rows from cube_snapshot_cards)", async () => {
     // S1 fix: zero rows from the availability check → card not in cube
     mockDraftMeta(mockClient);

@@ -3,7 +3,7 @@
  */
 
 import type { Client } from "@libsql/client";
-import { parseBannedCardNames, parseBannedCards } from "./helpers";
+import { parseBannedCardNames, parseBannedCardKeys } from "./helpers";
 
 export interface DraftListItem {
   draft_id: string;
@@ -116,8 +116,8 @@ export interface DraftMeta {
    * live drafts, which derive the double-pick region heuristically.
    */
   doublePickAfterRound: number | null;
-  /** Lowercase Set for fast membership testing (e.g. banned card checks). */
-  bannedCards: Set<string>;
+  /** `cardNameKey` of each banned card; test with `.has(cardNameKey(name))`. */
+  bannedCardKeys: Set<string>;
   /** Original-cased names for display in API responses. */
   bannedCardsDisplay: string[];
 }
@@ -140,7 +140,7 @@ export async function getDraftMeta(client: Client, draftId: string): Promise<Dra
     picksPerPlayer: row.picks_per_player as number,
     sheetId: (row.sheet_id as string | null) ?? null,
     doublePickAfterRound: (row.double_pick_after_round as number | null) ?? null,
-    bannedCards: parseBannedCards(bannedCardsRaw),
+    bannedCardKeys: parseBannedCardKeys(bannedCardsRaw),
     bannedCardsDisplay: parseBannedCardNames(bannedCardsRaw),
   };
 }

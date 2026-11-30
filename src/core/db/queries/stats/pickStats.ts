@@ -4,7 +4,7 @@
 
 import type { Client } from "@libsql/client";
 import { resolveCard } from "../cards";
-import { getDraftIdsWithOptOuts, parseBannedCards, placeholders } from "../helpers";
+import { getDraftIdsWithOptOuts, parseBannedCardKeys, placeholders } from "../helpers";
 import { round3 } from "../../../utils";
 import { pickScore, type DraftObservation } from "../../../pickScore";
 import { DEFAULT_POOL_SIZE } from "../../../types";
@@ -138,9 +138,7 @@ export async function getCardPickStats(
 
   const bannedInDrafts = new Set<string>();
   for (const row of bannedResult.rows) {
-    const bannedKeys = new Set(
-      [...parseBannedCards(row.banned_cards as string | null)].map(cardNameKey)
-    );
+    const bannedKeys = parseBannedCardKeys(row.banned_cards as string | null);
     if (bannedKeys.has(cardNameKey(card_name))) {
       bannedInDrafts.add(row.draft_id as string);
     }

@@ -4,7 +4,7 @@
  */
 
 import type { Client } from "@libsql/client";
-import { parseBannedCards } from "../helpers";
+import { parseBannedCardKeys } from "../helpers";
 import { statsPhaseFilter } from "../../../draftPhases";
 import { cardNameKey } from "../../../cardNames";
 
@@ -89,7 +89,7 @@ export async function getPickHistory(
   // double-faced card banned by its front face counts as banned.
   const cardKey = cardNameKey(cardName);
   const isBannedIn = (bannedCardsJson: string | null) =>
-    [...parseBannedCards(bannedCardsJson)].some((name) => cardNameKey(name) === cardKey);
+    parseBannedCardKeys(bannedCardsJson).has(cardKey);
   let timesBanned = 0;
 
   const draftIdsAlreadySeen = new Set<string>();

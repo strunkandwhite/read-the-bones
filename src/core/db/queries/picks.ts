@@ -3,9 +3,9 @@
  */
 
 import type { Client } from "@libsql/client";
-import { parseScryfallJson, matchesColorFilter, parseBannedCards } from "./helpers";
+import { parseScryfallJson, matchesColorFilter, parseBannedCardKeys } from "./helpers";
 import { aggregateMatchRecords, computeTiebreakers, getHeadToHeadWinner } from "./matches";
-import { getFrontFace } from "../../cardNames";
+import { cardNameKey } from "../../cardNames";
 
 export interface GetPicksParams {
   draft_id: string;
@@ -126,7 +126,7 @@ export async function getAvailableCards(
 
   // Parse banned cards for filtering
   const bannedCardsRaw = draftResult.rows[0].banned_cards as string | null;
-  const bannedCards = parseBannedCards(bannedCardsRaw);
+  const bannedCardKeys = parseBannedCardKeys(bannedCardsRaw);
 
   // Get all cards in the cube with their quantities.
   // Only select scryfall_json when a filter that needs it is present — the blob
@@ -171,9 +171,7 @@ export async function getAvailableCards(
     const remaining = qty - picked;
 
     if (remaining <= 0) continue;
-    const lowerName = cardName.toLowerCase();
-    const frontFace = getFrontFace(lowerName);
-    if (bannedCards.has(lowerName) || (frontFace && bannedCards.has(frontFace))) continue;
+    if (bannedCardKeys.has(cardNameKey(cardName))) continue;
 
     // Parse scryfall JSON if a filter needs it (only selected by needsScryfall SQL variant)
     const scryfall = needsScryfall ? parseScryfallJson(row.scryfall_json as string | null) : null;

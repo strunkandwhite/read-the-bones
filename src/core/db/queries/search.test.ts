@@ -106,6 +106,32 @@ describe("getSearchableCards", () => {
     expect(result![0].name).toBe("Counterspell");
   });
 
+  it("excludes a double-faced card banned by its front-face name", async () => {
+    mockExecute.mockResolvedValueOnce({
+      rows: [{ cube_snapshot_id: 42, banned_cards: '["Brazen Borrower"]' }],
+    });
+    mockExecute.mockResolvedValueOnce({
+      rows: [
+        {
+          card_id: 1,
+          name: "Brazen Borrower // Petty Theft",
+          scryfall_json: '{"name":"Brazen Borrower // Petty Theft"}',
+          qty: 1,
+        },
+        { card_id: 2, name: "Counterspell", scryfall_json: '{"name":"Counterspell"}', qty: 1 },
+      ],
+    });
+    mockExecute.mockResolvedValueOnce({ rows: [] });
+
+    const result = await getSearchableCards(mockClient, {
+      draftId: "tarkir",
+      availableOnly: true,
+      beforePickN: 50,
+    });
+
+    expect(result!.map((card) => card.name)).toEqual(["Counterspell"]);
+  });
+
   it("excludes cards with zero remaining qty", async () => {
     mockExecute.mockResolvedValueOnce({
       rows: [{ cube_snapshot_id: 42, banned_cards: null }],

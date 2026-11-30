@@ -5,7 +5,8 @@
  */
 
 import type { Client } from "@libsql/client";
-import { parseBannedCards } from "./helpers";
+import { parseBannedCardKeys } from "./helpers";
+import { cardNameKey } from "../../cardNames";
 
 export type SearchableCard = {
   name: string;
@@ -58,8 +59,8 @@ export async function getSearchableCards(
   const cubeSnapshotId = draftResult.rows[0].cube_snapshot_id as number;
 
   // Parse banned cards for available-only filtering
-  const bannedCards = params.availableOnly
-    ? parseBannedCards(draftResult.rows[0].banned_cards as string | null)
+  const bannedCardKeys = params.availableOnly
+    ? parseBannedCardKeys(draftResult.rows[0].banned_cards as string | null)
     : new Set<string>();
 
   // Get all cards in the cube
@@ -101,7 +102,7 @@ export async function getSearchableCards(
     const remaining = qty - picked;
 
     if (remaining <= 0) continue;
-    if (bannedCards.has((row.name as string).toLowerCase())) continue;
+    if (bannedCardKeys.has(cardNameKey(row.name as string))) continue;
 
     available.push({
       name: row.name as string,

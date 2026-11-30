@@ -7,7 +7,7 @@ import { getClient } from "../../client";
 import {
   getDraftIdsWithOptOuts,
   getSeatsMatchingColors,
-  parseBannedCards,
+  parseBannedCardKeys,
   placeholders,
 } from "../helpers";
 import { getAvailableCards } from "../picks";
@@ -279,10 +279,7 @@ export async function rankAvailableCards(
 
   const bannedCardsByDraft = new Map<string, Set<string>>();
   for (const row of bannedResult.rows) {
-    bannedCardsByDraft.set(
-      row.draft_id as string,
-      new Set([...parseBannedCards(row.banned_cards as string)].map(cardNameKey))
-    );
+    bannedCardsByDraft.set(row.draft_id as string, parseBannedCardKeys(row.banned_cards as string));
   }
 
   // Step 4: Batch play/win stats
