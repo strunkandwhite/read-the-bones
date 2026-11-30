@@ -275,7 +275,7 @@ describe("getAutoPickCandidate", () => {
       ],
     });
 
-    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([10, 20]));
+    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([10, 20]), new Set());
     expect(result).toEqual({ kind: "candidate", cardId: 10, entryIndex: 0 });
   });
 
@@ -296,8 +296,57 @@ describe("getAutoPickCandidate", () => {
       ],
     });
 
-    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]));
+    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]), new Set());
     expect(result).toEqual({ kind: "candidate", cardId: 20, entryIndex: 0 });
+  });
+
+  it("passes over a banned card for the next alternative in the entry", async () => {
+    client.execute.mockResolvedValueOnce({
+      rows: [
+        {
+          queue_json: JSON.stringify([
+            {
+              mode: "pause",
+              cards: [
+                { id: 10, name: "Brazen Borrower // Petty Theft" },
+                { id: 20, name: "Chain" },
+              ],
+            },
+          ]),
+        },
+      ],
+    });
+
+    const result = await getAutoPickCandidate(
+      client,
+      "draft-1",
+      1,
+      new Set([10, 20]),
+      new Set(["brazen borrower"])
+    );
+    expect(result).toEqual({ kind: "candidate", cardId: 20, entryIndex: 0 });
+  });
+
+  it("treats a pause entry holding only a banned card as exhausted", async () => {
+    client.execute.mockResolvedValueOnce({
+      rows: [
+        {
+          queue_json: JSON.stringify([
+            { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
+            { mode: "pause", cards: [{ id: 20, name: "Recall" }] },
+          ]),
+        },
+      ],
+    });
+
+    const result = await getAutoPickCandidate(
+      client,
+      "draft-1",
+      1,
+      new Set([10, 20]),
+      new Set(["bolt"])
+    );
+    expect(result).toEqual({ kind: "paused" });
   });
 
   it("skips exhausted flow-through entries and continues", async () => {
@@ -312,7 +361,7 @@ describe("getAutoPickCandidate", () => {
       ],
     });
 
-    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]));
+    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]), new Set());
     expect(result).toEqual({ kind: "candidate", cardId: 20, entryIndex: 1 });
   });
 
@@ -328,7 +377,7 @@ describe("getAutoPickCandidate", () => {
       ],
     });
 
-    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]));
+    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]), new Set());
     expect(result).toEqual({ kind: "paused" });
   });
 
@@ -341,7 +390,7 @@ describe("getAutoPickCandidate", () => {
       ],
     });
 
-    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]));
+    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([20]), new Set());
     expect(result).toEqual({ kind: "empty" });
   });
 
@@ -350,7 +399,7 @@ describe("getAutoPickCandidate", () => {
       rows: [{ queue_json: "[]" }],
     });
 
-    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([10]));
+    const result = await getAutoPickCandidate(client, "draft-1", 1, new Set([10]), new Set());
     expect(result).toEqual({ kind: "empty" });
   });
 });

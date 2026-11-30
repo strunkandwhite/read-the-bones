@@ -3,6 +3,9 @@ import { getClient } from "@/core/db/client";
 import { authenticateSeat } from "@/core/tokenAuth";
 import { getQueue, setQueue, type QueueEntry } from "@/core/db/queries/pickQueue";
 import { resolveCardIds } from "@/core/db/queries/cards";
+import { getDraftMeta } from "@/core/db/queries/drafts";
+import { cardNameKey } from "@/core/cardNames";
+import { NotFoundError } from "@/core/errors";
 import { getRemainingCopies } from "@/core/db/queries/helpers";
 import { addFloatedCards, removeFloatedCards } from "@/core/db/queries/floatedCards";
 import { withApiErrors } from "@/app/api/_lib/withApiErrors";
@@ -65,6 +68,14 @@ export const PUT = withApiErrors(
     // Batch resolve card names to IDs
     const nameToId = await resolveCardIds(client, allCardNames);
 
+    const draftMeta = await getDraftMeta(client, draftId);
+    if (!draftMeta) throw new NotFoundError("Draft not found");
+    const isBanned = (name: string) => draftMeta.bannedCardKeys.has(cardNameKey(name));
+
+    // A banned card is dropped rather than rejected. The card table never
+    // offers one, so the request that carries it is a seat editing a queue
+    // that held the card before it was banned — and rejecting would fail every
+    // save that seat makes until it found and removed the card.
     const newEntries: QueueEntry[] = [];
     for (const { mode, cardNames } of normalizedEntries) {
       const resolvedCards: Array<{ id: number; name: string }> = [];
@@ -73,10 +84,12 @@ export const PUT = withApiErrors(
         if (id === undefined) {
           return NextResponse.json({ error: `Card not found: ${name}` }, { status: 400 });
         }
+        if (isBanned(name)) continue;
         resolvedCards.push({ id, name });
       }
-      newEntries.push({ mode, cards: resolvedCards });
+      if (resolvedCards.length > 0) newEntries.push({ mode, cards: resolvedCards });
     }
+    const storedCardNames = newEntries.flatMap((entry) => entry.cards.map((card) => card.name));
 
     // Validate queued count per card doesn't exceed remaining copies.
     // Per-seat check only: other seats' queues are intentionally excluded —
@@ -108,14 +121,18 @@ export const PUT = withApiErrors(
 
     await setQueue(client, draftId, seat, newEntries);
 
-    // Auto-float any cards that were removed from the queue
-    const newCardNameSet = new Set(allCardNames);
-    const removedCardNames = oldCardNames.filter((name) => !newCardNameSet.has(name));
+    // Auto-float any cards that were removed from the queue — except a banned
+    // one, which left because it cannot be picked, not because the seat is
+    // still weighing it.
+    const newCardNameSet = new Set(storedCardNames);
+    const removedCardNames = oldCardNames.filter(
+      (name) => !newCardNameSet.has(name) && !isBanned(name)
+    );
     await addFloatedCards(client, draftId, seat, removedCardNames);
 
     // Auto-unfloat any cards that were added to the queue (queue supersedes float)
     const oldCardNameSet = new Set(oldCardNames);
-    const addedCardNames = allCardNames.filter((name) => !oldCardNameSet.has(name));
+    const addedCardNames = storedCardNames.filter((name) => !oldCardNameSet.has(name));
     await removeFloatedCards(client, draftId, seat, addedCardNames);
 
     const queue = await getQueue(client, draftId, seat);

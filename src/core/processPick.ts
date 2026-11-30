@@ -152,7 +152,8 @@ async function selectAutoPickCandidateForSeat(
   draftId: string,
   seat: number,
   seatSettings: { autoPick: boolean; displayName: string | null },
-  allSeatSettings: Map<number, { autoPick: boolean; displayName: string | null }>
+  allSeatSettings: Map<number, { autoPick: boolean; displayName: string | null }>,
+  bannedCardKeys: Set<string>
 ): Promise<SeatCandidateResult> {
   // Collect available card_ids (quantity-aware)
   const available = await client.execute({
@@ -170,7 +171,13 @@ async function selectAutoPickCandidateForSeat(
   });
   const availableSet = new Set(available.rows.map((r) => r.card_id as number));
 
-  const autoPickResult = await getAutoPickCandidate(client, draftId, seat, availableSet);
+  const autoPickResult = await getAutoPickCandidate(
+    client,
+    draftId,
+    seat,
+    availableSet,
+    bannedCardKeys
+  );
 
   if (autoPickResult.kind !== "candidate") {
     if (autoPickResult.kind === "paused") {
@@ -212,7 +219,8 @@ async function advanceAutoPick(
   numSeats: number,
   picksPerPlayer: number,
   doublePickAfterRound: number | null,
-  allSeatSettings: Map<number, { autoPick: boolean; displayName: string | null }>
+  allSeatSettings: Map<number, { autoPick: boolean; displayName: string | null }>,
+  bannedCardKeys: Set<string>
 ): Promise<AutoPickAdvance> {
   const nextAfter = getNextPick(totalPicksSoFar, numSeats, picksPerPlayer, doublePickAfterRound);
   if (!nextAfter) return { kind: "none" };
@@ -225,7 +233,8 @@ async function advanceAutoPick(
     draftId,
     nextAfter.seat,
     nextSettings,
-    allSeatSettings
+    allSeatSettings,
+    bannedCardKeys
   );
 
   if (result.kind === "candidate") {
@@ -270,7 +279,7 @@ export async function triggerAutoPickOnDemand(
   // 1. Load draft metadata
   const meta = await getDraftMeta(client, draftId);
   if (!meta) throw new NotFoundError("Draft not found");
-  const { phase, numSeats, picksPerPlayer, doublePickAfterRound } = meta;
+  const { phase, numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys } = meta;
 
   if (phase !== "drafting") {
     throw new ValidationError(`Draft is in '${phase}' phase, not 'drafting'`);
@@ -311,7 +320,8 @@ export async function triggerAutoPickOnDemand(
     draftId,
     seat,
     seatSettings,
-    allSeatSettings
+    allSeatSettings,
+    bannedCardKeys
   );
 
   if (candidateResult.kind === "paused") {
@@ -342,7 +352,7 @@ export async function triggerAutoPickOnDemand(
     draftId,
     { seat, cardId, cardName, entryIndex: candidateResult.entryIndex },
     latestPickN,
-    { numSeats, picksPerPlayer, doublePickAfterRound },
+    { numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys },
     allSeatSettings,
     "ondemand"
   );
@@ -400,11 +410,16 @@ async function insertPickAndCascade(
   draftId: string,
   firstPick: { seat: number; cardId: number; cardName: string; entryIndex: number | null },
   latestPickN: number,
-  meta: { numSeats: number; picksPerPlayer: number; doublePickAfterRound: number | null },
+  meta: {
+    numSeats: number;
+    picksPerPlayer: number;
+    doublePickAfterRound: number | null;
+    bannedCardKeys: Set<string>;
+  },
   allSeatSettings: Map<number, { autoPick: boolean; displayName: string | null }>,
   firstSource: PickSource
 ): Promise<CascadeOutcome> {
-  const { numSeats, picksPerPlayer, doublePickAfterRound } = meta;
+  const { numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys } = meta;
   const picks: CascadeOutcome["picks"] = [];
   const maxCascade = numSeats * 2;
 
@@ -484,7 +499,8 @@ async function insertPickAndCascade(
       numSeats,
       picksPerPlayer,
       doublePickAfterRound,
-      allSeatSettings
+      allSeatSettings,
+      bannedCardKeys
     );
     if (advance.kind !== "candidate") break;
 
@@ -519,7 +535,7 @@ export async function resumeAutoPickForCurrentSeat(
 
   const meta = await getDraftMeta(client, draftId);
   if (!meta) return empty;
-  const { phase, numSeats, picksPerPlayer, doublePickAfterRound } = meta;
+  const { phase, numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys } = meta;
   if (phase !== "drafting") return empty;
 
   // The highest pick taken, not how many rows exist: redaction and
@@ -540,7 +556,8 @@ export async function resumeAutoPickForCurrentSeat(
     draftId,
     next.seat,
     seatSettings,
-    allSeatSettings
+    allSeatSettings,
+    bannedCardKeys
   );
   if (candidateResult.kind !== "candidate") return empty;
 
@@ -554,7 +571,7 @@ export async function resumeAutoPickForCurrentSeat(
       entryIndex: candidateResult.entryIndex,
     },
     latestPickN,
-    { numSeats, picksPerPlayer, doublePickAfterRound },
+    { numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys },
     allSeatSettings,
     "resume"
   );
@@ -611,7 +628,7 @@ export async function processPick(
     input.draftId,
     { seat: input.seat, cardId: input.cardId, cardName: input.cardName, entryIndex: null },
     latestPickN,
-    { numSeats, picksPerPlayer, doublePickAfterRound },
+    { numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys },
     allSeatSettings,
     "manual"
   );

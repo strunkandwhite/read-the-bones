@@ -26,6 +26,11 @@ vi.mock("@/core/db/queries/helpers", () => ({
   placeholders: (n: number) => Array(n).fill("?").join(", "),
 }));
 
+const mockGetDraftMeta = vi.fn();
+vi.mock("@/core/db/queries/drafts", () => ({
+  getDraftMeta: (...args: unknown[]) => mockGetDraftMeta(...args),
+}));
+
 const mockAddFloatedCards = vi.fn();
 const mockRemoveFloatedCards = vi.fn();
 vi.mock("@/core/db/queries/floatedCards", () => ({
@@ -91,6 +96,46 @@ describe("PUT /api/drafts/[id]/queue", () => {
     );
     mockAddFloatedCards.mockResolvedValue(undefined);
     mockRemoveFloatedCards.mockResolvedValue(undefined);
+    mockGetDraftMeta.mockResolvedValue({ bannedCardKeys: new Set<string>() });
+  });
+
+  it("drops a banned card, matched by its front-face name, and neither stores nor floats it", async () => {
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false, displayName: null });
+    mockGetDraftMeta.mockResolvedValue({ bannedCardKeys: new Set(["brazen borrower"]) });
+    mockExecute.mockResolvedValueOnce({
+      rows: [
+        { card_id: 10, name: "Lightning Bolt" },
+        { card_id: 30, name: "Brazen Borrower // Petty Theft" },
+      ],
+    });
+    // The seat queued the card before it was banned.
+    mockGetQueue.mockResolvedValueOnce([
+      {
+        mode: "pause",
+        cards: [
+          { id: 10, name: "Lightning Bolt" },
+          { id: 30, name: "Brazen Borrower // Petty Theft" },
+        ],
+      },
+    ]);
+    mockSetQueue.mockResolvedValueOnce(undefined);
+    mockGetQueue.mockResolvedValueOnce([
+      { mode: "pause", cards: [{ id: 10, name: "Lightning Bolt" }] },
+    ]);
+
+    const res = await PUT(
+      makePutRequest([
+        { mode: "pause", cards: ["Lightning Bolt", "Brazen Borrower // Petty Theft"] },
+        { mode: "flow-through", cards: ["Brazen Borrower // Petty Theft"] },
+      ]),
+      { params: Promise.resolve({ id: "test" }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockSetQueue).toHaveBeenCalledWith(expect.anything(), "test", 1, [
+      { mode: "pause", cards: [{ id: 10, name: "Lightning Bolt" }] },
+    ]);
+    expect(mockAddFloatedCards).toHaveBeenCalledWith(expect.anything(), "test", 1, []);
   });
 
   it("replaces queue with structured entries and returns updated queue", async () => {

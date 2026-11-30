@@ -1023,8 +1023,14 @@ describe("triggerAutoPickOnDemand", () => {
     expect(result.pickedCard?.cardId).toBe(42);
     expect(result.autoPickDisabled).toBe(false);
 
-    // Verify getAutoPickCandidate was called for seat 1 with the available set
-    expect(getAutoPickCandidate).toHaveBeenCalledWith(mockClient, "draft-1", 1, new Set([42]));
+    // Verify getAutoPickCandidate was called for seat 1 with the available set and the draft's (empty) ban list
+    expect(getAutoPickCandidate).toHaveBeenCalledWith(
+      mockClient,
+      "draft-1",
+      1,
+      new Set([42]),
+      new Set()
+    );
   });
 
   it("throws ConflictError when optimistic INSERT is beaten (cascade fired first)", async () => {

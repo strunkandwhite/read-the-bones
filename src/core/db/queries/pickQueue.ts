@@ -1,4 +1,5 @@
 import type { Client } from "@libsql/client";
+import { cardNameKey } from "../../cardNames";
 
 export interface QueueCard {
   id: number;
@@ -100,16 +101,25 @@ export async function removeCardFromAllQueues(
   return { pauseSeats };
 }
 
+/**
+ * The first queued card the seat can take. A banned card is passed over exactly
+ * as a taken one is — the queue route refuses banned cards, but a ban added
+ * after a card was queued leaves it sitting in the queue.
+ *
+ * @param bannedCardKeys `cardNameKey` of each card banned in the draft.
+ */
 export async function getAutoPickCandidate(
   client: Client,
   draftId: string,
   seat: number,
-  availableCardIds: Set<number>
+  availableCardIds: Set<number>,
+  bannedCardKeys: Set<string>
 ): Promise<AutoPickResult> {
   const queue = await getQueue(client, draftId, seat);
   for (let i = 0; i < queue.length; i++) {
     const entry = queue[i];
     for (const card of entry.cards) {
+      if (bannedCardKeys.has(cardNameKey(card.name))) continue;
       if (availableCardIds.has(card.id)) {
         return { kind: "candidate", cardId: card.id, entryIndex: i };
       }
