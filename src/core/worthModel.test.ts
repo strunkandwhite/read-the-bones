@@ -5,13 +5,11 @@ import {
   estimateTauDL,
   overdueDanger,
   shrinkQuality,
-  normalCdf,
-  pickCdf,
-  danger,
   actBy,
   colorFlag,
   pairSupply,
 } from "./worthModel";
+import { danger, pickCdf } from "./pickTiming";
 
 describe("fitPriceCurve", () => {
   it("recovers known coefficients from points exactly on a line", () => {
@@ -134,70 +132,6 @@ describe("shrinkQuality", () => {
   it("collapses to zero when tau0 = 0, even at se = 0", () => {
     expect(shrinkQuality(0.08, 0, 0)).toEqual({ worth: 0, w: 0 });
     expect(shrinkQuality(0.08, 0, 0.05).worth).toBeCloseTo(0, 10);
-  });
-});
-
-describe("normalCdf", () => {
-  it("matches known values within the A&S 7.1.26 accuracy", () => {
-    expect(normalCdf(0)).toBeCloseTo(0.5, 7);
-    expect(normalCdf(1)).toBeCloseTo(0.841345, 5);
-    expect(normalCdf(1.96)).toBeCloseTo(0.975002, 5);
-    expect(normalCdf(-1.96)).toBeCloseTo(0.024998, 5);
-  });
-
-  it("is symmetric: Φ(x) + Φ(−x) = 1", () => {
-    for (const x of [0.3, 1.1, 2.7, 4.2]) {
-      expect(normalCdf(x) + normalCdf(-x)).toBeCloseTo(1, 7);
-    }
-  });
-
-  it("saturates in the tails", () => {
-    expect(normalCdf(10)).toBe(1);
-    expect(normalCdf(-10)).toBe(0);
-  });
-});
-
-describe("pickCdf", () => {
-  it("is 0.5 at the geomean", () => {
-    expect(pickCdf(50, 50, 0.5)).toBeCloseTo(0.5, 7);
-  });
-
-  it("is 0 at or below pick position 0", () => {
-    expect(pickCdf(0, 50, 0.5)).toBe(0);
-    expect(pickCdf(-5, 50, 0.5)).toBe(0);
-  });
-
-  it("is monotone increasing in pick position", () => {
-    let previous = 0;
-    for (const x of [1, 10, 25, 50, 100, 200]) {
-      const current = pickCdf(x, 50, 0.5);
-      expect(current).toBeGreaterThan(previous);
-      previous = current;
-    }
-  });
-});
-
-describe("danger", () => {
-  const geo = 50;
-  const sigma = 0.5;
-  const h = 20;
-
-  it("is monotone increasing in n approaching the geomean", () => {
-    for (let n = 1; n < geo; n++) {
-      expect(danger(n + 1, h, geo, sigma)).toBeGreaterThan(danger(n, h, geo, sigma));
-    }
-  });
-
-  it("stays within [0, 1]", () => {
-    for (let n = 1; n <= 459; n += 7) {
-      const d = danger(n, h, geo, sigma);
-      expect(d).toBeGreaterThanOrEqual(0);
-      expect(d).toBeLessThanOrEqual(1);
-    }
-  });
-
-  it("clamps to exactly 1 when survival to n is essentially impossible", () => {
-    expect(danger(1e9, h, geo, sigma)).toBe(1);
   });
 });
 

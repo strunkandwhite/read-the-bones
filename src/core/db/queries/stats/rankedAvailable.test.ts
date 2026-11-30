@@ -20,7 +20,8 @@ import {
   insertDeckCard,
   insertMatch,
 } from "../../__tests__/testDb";
-import { danger, pickCdf, type WorthCard } from "../../../worthModel";
+import { danger, pickCdf } from "../../../pickTiming";
+import type { WorthCard } from "../../../worthModel";
 
 // rankAvailableCards calls getClient() internally — redirect to the memdb.
 vi.mock("../../client", () => ({

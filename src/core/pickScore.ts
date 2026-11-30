@@ -53,26 +53,28 @@ function observationWeight(copyIndex: number, wasPicked: boolean, sessionsAgo: n
 }
 
 /**
- * Flatten observations into weighted values.
+ * Flatten observations into weighted pick positions.
  *
  * A draft in which any copy was taken contributes only its taken copies. A
  * leftover copy of a multi-copy card is not evidence the card went unwanted,
  * only that demand was not that deep.
  */
-function weightedValues(observations: DraftObservation[]): { value: number; weight: number }[] {
-  const items: { value: number; weight: number }[] = [];
+export function weightedPositions(
+  observations: DraftObservation[]
+): { position: number; weight: number }[] {
+  const items: { position: number; weight: number }[] = [];
 
   for (const observation of observations) {
     if (observation.pickPositions.length > 0) {
       observation.pickPositions.forEach((position, copyIndex) => {
         items.push({
-          value: position,
+          position,
           weight: observationWeight(copyIndex, true, observation.sessionsAgo),
         });
       });
     } else {
       items.push({
-        value: observation.poolSize,
+        position: observation.poolSize,
         weight: observationWeight(0, false, observation.sessionsAgo),
       });
     }
@@ -87,12 +89,15 @@ function weightedValues(observations: DraftObservation[]): { value: number; weig
  * the whole score.
  */
 export function pickScore(observations: DraftObservation[]): number {
-  const items = weightedValues(observations).filter((item) => item.value > 0);
+  const items = weightedPositions(observations).filter((item) => item.position > 0);
 
   const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
   if (totalWeight === 0) return 0;
 
-  const weightedLogSum = items.reduce((sum, item) => sum + item.weight * Math.log(item.value), 0);
+  const weightedLogSum = items.reduce(
+    (sum, item) => sum + item.weight * Math.log(item.position),
+    0
+  );
 
   return Math.exp(weightedLogSum / totalWeight);
 }

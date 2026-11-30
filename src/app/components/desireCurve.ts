@@ -8,7 +8,8 @@
  * Model reference: docs/superpowers/specs/2026-08-02-desire-metric-design.md
  */
 
-import { overdueDanger, pickCdf, type WorthCard } from "@/core/worthModel";
+import { pickCdf } from "@/core/pickTiming";
+import { overdueDanger, type WorthCard } from "@/core/worthModel";
 
 /** Fixed danger horizon: one full snake turn at 10 seats (spec decision). */
 export const DESIRE_HORIZON = 20;

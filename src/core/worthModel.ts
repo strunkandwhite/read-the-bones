@@ -6,6 +6,8 @@
  * Model reference: docs/superpowers/specs/2026-08-01-card-worth-model-design.md
  */
 
+import { danger, pickCdf } from "./pickTiming";
+
 /** Fitted model parameters, recomputed from data on demand. */
 export interface WorthModelFit {
   a: number;
@@ -150,49 +152,6 @@ export function shrinkQuality(
   const denominator = tau0 * tau0 + se * se;
   const w = denominator > 0 ? (tau0 * tau0) / denominator : 0;
   return { worth: w * delta, w };
-}
-
-/**
- * Error function via Abramowitz & Stegun 7.1.26 (max abs error 1.5e-7),
- * extended to negative x by odd symmetry.
- */
-function erf(x: number): number {
-  const sign = x < 0 ? -1 : 1;
-  const absX = Math.abs(x);
-  const t = 1 / (1 + 0.3275911 * absX);
-  const poly =
-    t *
-    (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-  return sign * (1 - poly * Math.exp(-absX * absX));
-}
-
-/**
- * Standard normal CDF Φ(x) = ½(1 + erf(x/√2)).
- * Inherits the A&S 7.1.26 accuracy: absolute error under 1e-7.
- */
-export function normalCdf(x: number): number {
-  return 0.5 * (1 + erf(x / Math.SQRT2));
-}
-
-/**
- * Lognormal pick-position CDF: F(x) = Φ((ln x − ln geo)/σ).
- * The probability the card has been taken by pick position x.
- */
-export function pickCdf(x: number, geo: number, sigma: number): number {
-  if (x <= 0) return 0;
-  return normalCdf((Math.log(x) - Math.log(geo)) / sigma);
-}
-
-/**
- * danger(n, h) = [F(n+h) − F(n)] / [1 − F(n)]: the probability the card is
- * taken within the next h picks given it is still available at pick n.
- * When survival to n is essentially impossible (denominator < 1e-9) the
- * conditional is vacuous and we report certain loss: 1.0.
- */
-export function danger(n: number, h: number, geo: number, sigma: number): number {
-  const survival = 1 - pickCdf(n, geo, sigma);
-  if (survival < 1e-9) return 1.0;
-  return (pickCdf(n + h, geo, sigma) - pickCdf(n, geo, sigma)) / survival;
 }
 
 /**

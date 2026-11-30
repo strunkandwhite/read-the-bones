@@ -8,7 +8,8 @@ import {
   DESIRE_HORIZON,
   type DesireInputs,
 } from "./desireCurve";
-import { overdueDanger, pickCdf, type WorthCard } from "@/core/worthModel";
+import { pickCdf } from "@/core/pickTiming";
+import { overdueDanger, type WorthCard } from "@/core/worthModel";
 
 const SIGMA = 0.534;
 
