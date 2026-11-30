@@ -196,6 +196,18 @@ export async function rankAvailableCards(
 
   const idPlaceholderStr = placeholders(cardIds.length);
 
+  // Timing describes a card's first copy. A card still available with a copy
+  // already taken is a later copy, which the timing model does not cover.
+  const cardIdsWithCopyTaken = new Set<number>();
+  if (timingContext) {
+    const takenResult = await client.execute({
+      sql: `SELECT DISTINCT card_id FROM pick_events
+            WHERE draft_id = ? AND pick_n < ? AND card_id IN (${idPlaceholderStr})`,
+      args: [params.draft_id, params.before_pick_n, ...cardIds],
+    });
+    for (const row of takenResult.rows) cardIdsWithCopyTaken.add(row.card_id as number);
+  }
+
   // Step 3: Batch pick stats — get all drafts where these cards appear.
   // Both queries are restricted to stats-complete drafts (complete/playing):
   // an in-progress draft otherwise contributes an "unpicked at pool size"
@@ -482,15 +494,16 @@ export async function rankAvailableCards(
 
     if (timingContext) {
       const timing = timingContext.timingByKey.get(cardNameKey(cardName));
-      const gone = timing
-        ? goneByNextPick({
-            pick: params.before_pick_n,
-            picksUntilNextTurn: timingContext.picksUntilNextTurn,
-            geomean: timing.geomean,
-            sigma: timing.sigma,
-            overdueHazard: timingContext.overdueHazard,
-          })
-        : null;
+      const gone =
+        timing && !cardIdsWithCopyTaken.has(cardId)
+          ? goneByNextPick({
+              pick: params.before_pick_n,
+              picksUntilNextTurn: timingContext.picksUntilNextTurn,
+              geomean: timing.geomean,
+              sigma: timing.sigma,
+              overdueHazard: timingContext.overdueHazard,
+            })
+          : null;
       rankedCard.usual_range = timing?.range
         ? clipRange(timing.range, timingContext.totalPicks)
         : null;

@@ -115,11 +115,13 @@ describe("GET /api/drafts/[id]/available/ranked", () => {
       );
     });
 
-    it("rejects seat < 1 with 400", async () => {
-      const res = await GET(makeRequest("tarkir", { before_pick_n: "50", seat: "0" }), {
+    it.each(["0", "-3"])("rejects seat %s with 400", async (seat) => {
+      const res = await GET(makeRequest("tarkir", { before_pick_n: "50", seat }), {
         params: Promise.resolve({ id: "tarkir" }),
       });
       expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe("seat must be a positive integer (1-indexed)");
     });
   });
 

@@ -23,6 +23,7 @@ import {
   insertPrivacyOptOut,
 } from "../../__tests__/testDb";
 import { danger } from "../../../pickTiming";
+import { derivePickSeat } from "../../../snakeDraft";
 import type { CardTiming, TimingTable } from "../../../timingTable";
 
 // rankAvailableCards calls getClient() internally — redirect to the memdb.
@@ -194,22 +195,54 @@ describe("rankAvailableCards timing extensions", () => {
       expect(findCard(result, "Alpha").gone_by_next_pick).toBeCloseTo(danger(3, 10, 5, SIGMA), 10);
     });
 
-    it("reports no chance when the seat never picks again, and falls back to the picks left for horizon", async () => {
+    it("reports no chance on the seat's own last pick, and falls back to the picks left for horizon", async () => {
       await seedDraft();
 
-      // Pick 450 is the last pick of the draft (10 seats × 45).
+      // A seat whose final turn comes before the draft's final pick (450).
+      const snakeOpts = { numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: null };
+      const lastPickBySeat = new Map<number, number>();
+      for (let pickN = 1; pickN <= 450; pickN++) {
+        lastPickBySeat.set(derivePickSeat(pickN, snakeOpts).seat, pickN);
+      }
+      const [seat, lastPick] = [...lastPickBySeat].find(([, pickN]) => pickN < 450)!;
+
       const result = await rankAvailableCards({
         draft_id: "d1",
-        before_pick_n: 450,
-        seat: 1,
+        before_pick_n: lastPick,
+        seat,
         include_timing: true,
       });
 
-      expect(result.horizon).toBe(0);
+      expect(result.horizon).toBe(450 - lastPick);
       for (const card of result.cards) {
         expect(card.gone_by_next_pick).toBeNull();
         expect(card.overdue).toBeNull();
       }
+    });
+
+    it("gives a later copy of a multi-copy card no chance, but keeps its usual range", async () => {
+      await insertCard(db, 1, "Alpha");
+      await insertCard(db, 2, "Beta");
+      await insertCubeSnapshot(db, 1);
+      await insertCubeCard(db, 1, 1, 2);
+      await insertCubeCard(db, 1, 2, 2);
+      await insertDraft(db, "d1", { numSeats: 10, cubeSnapshotId: 1 });
+      // One copy of Alpha is gone; Beta is untouched.
+      await insertPickEvent(db, "d1", 1, 1, 1);
+
+      const result = await rankAvailableCards({
+        draft_id: "d1",
+        before_pick_n: 2,
+        seat: 2,
+        include_timing: true,
+      });
+
+      const alpha = findCard(result, "Alpha");
+      expect(alpha.gone_by_next_pick).toBeNull();
+      expect(alpha.overdue).toBeNull();
+      expect(alpha.usual_range).toEqual({ low: 2, high: 10 });
+
+      expect(findCard(result, "Beta").gone_by_next_pick).toEqual(expect.any(Number));
     });
 
     it("defaults to one full snake turn (2 × numSeats) without a seat", async () => {
