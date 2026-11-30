@@ -380,3 +380,36 @@ scope `read-the-bones-a8faec`): `rtb-shuffle-null`, `rtb-pickscore-forecast`,
 snapshot and are cross-checks, not part of the shipped code. Note that the
 wheel-model evidence used a fixed horizon of one snake turn; the seat-aware
 horizon in §6 is new and its numbers will differ.
+
+## First measured run (2026-11-30)
+
+`pnpm stats:validate` against a snapshot taken 2026-11-29: 37 drafts, 11
+scored sessions, newest scored session 2026-10-27. Gates are scored on drafts
+with no redacted seat.
+
+| Gate | Result | Measured |
+| --- | --- | --- |
+| Beats the base rate | pass | log loss 0.1226 vs 0.1401; difference [−0.0192, −0.0158] over 1,994,656 rows |
+| Calibration | pass | worst band with ≥ 300 rows: predicted 64.6%, observed 73.0% (322 rows); overdue cards predicted 13.4%, observed 12.5% (261,302 rows) |
+| Newest session | pass | log loss 0.1465 vs 0.1690 |
+| Usual range | pass | see below |
+
+**Range method: empirical.** Pooled coverage was 83.9% for the lognormal range
+(6,821 of 8,129 picked first copies) and 78.6% for the weighted empirical
+quantiles (6,127 of 7,799); newest session 82.9% and 78.0%. The empirical
+range gives no range to a card with fewer than five recorded positions, so the
+two figures cover different cards — but on the cards both methods cover, the
+lognormal's coverage is bounded between 83.2% and 87.5% whatever happened to
+the other 330, so the empirical range is the closer to 80% on a like-for-like
+basis too. By the rule in §1 the usual range shown is therefore the weighted
+10th–90th percentile of the card's own recorded positions, and a card with
+fewer than five recorded positions shows "—". The lognormal range stays in the
+report as a comparison. Gone-by-next-pick is unchanged: it uses the lognormal
+with per-card spread, which is what its gates measured.
+
+Two things the run showed that are not gated. Between predicted 30% and 90%
+the model under-predicts by three to nine points — inside the 0.10 tolerance,
+but a consistent direction. And in drafts with a redacted seat every
+prediction reads high (overdue cards: 12.9% predicted, 7.9% observed), because
+a card the redacted seat took is recorded as never taken; the numbers shown
+during such a draft overstate the risk by about that much.
