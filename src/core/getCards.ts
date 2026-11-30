@@ -358,11 +358,11 @@ function buildAllPicks(
     }
   }
 
-  // Add unpicked cards for each selected draft. A draft with an opted-out seat
-  // gets none: that seat's picks are not stored, so a card with no stored pick
-  // may not have been left on the table.
+  // Add unpicked cards for each selected draft. In a draft with an opted-out
+  // seat they are marked so the score ignores them: that seat's picks are not
+  // stored, so a card with no stored pick may not have been left on the table.
   for (const draftId of selectedDraftIds) {
-    if (draftIdsWithOptOuts.has(draftId)) continue;
+    const positionUnknown = draftIdsWithOptOuts.has(draftId);
 
     const cubeSnapshotId = draftCubeSnapshots.get(draftId);
     if (!cubeSnapshotId) continue;
@@ -395,6 +395,7 @@ function buildAllPicks(
             draftId,
             seat: -1,
             color,
+            ...(positionUnknown && { positionUnknown: true as const }),
           });
         }
       }

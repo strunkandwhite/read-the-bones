@@ -531,7 +531,7 @@ describe("getCards", () => {
     expect(bolt!.timesAvailable).toBe(1);
   });
 
-  it("skips unpicked entries for a draft with an opted-out seat", async () => {
+  it("keeps an opted-out draft in availability but out of the score", async () => {
     // Same pool in both drafts, Bolt untaken in both. d2 has an opted-out seat,
     // so its missing pick may be redacted rather than left on the table.
     setupMockExecute({
@@ -547,8 +547,23 @@ describe("getCards", () => {
     const result = await getCards({});
 
     const bolt = result.cards.find((c) => c.cardName === "Lightning Bolt")!;
-    expect(bolt.timesAvailable).toBe(1);
+    expect(bolt.timesAvailable).toBe(2);
     expect(bolt.weightedGeomean).toBeCloseTo(200, 6);
+  });
+
+  it("gives a card unpicked only in opted-out drafts its real availability and no pick score", async () => {
+    setupMockExecute({
+      draftRows: [draftRow("d1", { cubeSnapshotId: 1 }), draftRow("d2", { cubeSnapshotId: 1 })],
+      cubeCardRows: [cubeCardRow(1, 1, "Lightning Bolt")],
+      cubeSizeRows: [cubeSizeRow(1, 200)],
+      optedOutDraftIds: ["d1", "d2"],
+    });
+
+    const result = await getCards({});
+
+    const bolt = result.cards.find((c) => c.cardName === "Lightning Bolt")!;
+    expect(bolt.timesAvailable).toBe(2);
+    expect(bolt.weightedGeomean).toBe(Infinity);
   });
 
   it("still counts the picks stored for a draft with an opted-out seat", async () => {

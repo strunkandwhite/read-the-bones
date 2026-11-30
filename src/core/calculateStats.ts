@@ -32,6 +32,7 @@ function calculateSingleCardStats(
       .filter((pick) => pick.wasPicked)
       .sort((a, b) => a.copyNumber - b.copyNumber);
     const untaken = draftPicks.find((pick) => !pick.wasPicked);
+    if (taken.length === 0 && untaken?.positionUnknown) continue;
     observations.push({
       // getCards.ts builds this map from completedDraftIds, a superset of
       // the selectedDraftIds that produce cardPicks, so every draftId
@@ -44,7 +45,10 @@ function calculateSingleCardStats(
       poolSize: untaken?.pickPosition ?? 0,
     });
   }
-  const weightedGeomean = pickScore(observations);
+  // No observations means every draft was one with an opted-out seat. Infinity
+  // is how a card with no pick score is represented (see the new-card stubs in
+  // getCards.ts); pickScore's 0 would sort such a card first.
+  const weightedGeomean = observations.length > 0 ? pickScore(observations) : Infinity;
 
   // Count unique drafts (times available)
   const uniqueDrafts = new Set(cardPicks.map((p) => p.draftId));
@@ -105,7 +109,9 @@ export function calculateCardStats(
   }
 
   // Sort by weightedGeomean ascending (lower = picked earlier = better)
-  stats.sort((a, b) => a.weightedGeomean - b.weightedGeomean);
+  stats.sort((a, b) =>
+    a.weightedGeomean === b.weightedGeomean ? 0 : a.weightedGeomean - b.weightedGeomean
+  );
 
   return stats;
 }

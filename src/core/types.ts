@@ -63,6 +63,12 @@ export type CardPick = {
   seat: number;
   /** Color identity of the card (e.g., "W", "UB", "C" for colorless) */
   color: string;
+  /**
+   * Set on an unpicked entry from a draft with an opted-out seat: that seat's
+   * picks are not stored, so it may have taken the card. The entry still
+   * counts as availability but must not feed the pick score.
+   */
+  positionUnknown?: true;
 };
 
 /**
