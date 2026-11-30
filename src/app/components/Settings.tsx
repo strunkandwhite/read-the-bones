@@ -28,8 +28,8 @@ export function Settings() {
   // Card store
   const drafts = useCardStore((s) => s.drafts);
   const isLoading = useCardStore((s) => s.isLoading);
-  const desirePickOverride = useCardStore((s) => s.desirePickOverride);
-  const setDesirePickOverride = useCardStore((s) => s.setDesirePickOverride);
+  const timingPickOverride = useCardStore((s) => s.timingPickOverride);
+  const setTimingPickOverride = useCardStore((s) => s.setTimingPickOverride);
 
   // The worth-model section only exists on localhost (settings modal renders
   // post-interaction, so this never runs during SSR prerender).
@@ -368,7 +368,7 @@ export function Settings() {
               {isLocal && (
                 <div className="mb-6 border-t border-zinc-200 pt-6 dark:border-zinc-700">
                   <h3 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                    Worth model (localhost)
+                    Pick timing (localhost)
                   </h3>
                   <label className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
                     Set pick to
@@ -376,17 +376,17 @@ export function Settings() {
                       type="number"
                       min={1}
                       step={1}
-                      value={desirePickOverride ?? ""}
+                      value={timingPickOverride ?? ""}
                       placeholder="auto"
                       onChange={(e) =>
-                        setDesirePickOverride(e.target.value === "" ? null : Number(e.target.value))
+                        setTimingPickOverride(e.target.value === "" ? null : Number(e.target.value))
                       }
                       className="w-24 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:border-transparent focus:ring-2 focus:ring-blue-500 focus:outline-none dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
                     />
-                    {desirePickOverride !== null && (
+                    {timingPickOverride !== null && (
                       <button
                         type="button"
-                        onClick={() => setDesirePickOverride(null)}
+                        onClick={() => setTimingPickOverride(null)}
                         className="cursor-pointer text-xs text-zinc-500 underline hover:text-zinc-700 dark:hover:text-zinc-300"
                       >
                         clear

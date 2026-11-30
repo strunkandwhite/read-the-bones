@@ -65,10 +65,10 @@ export function CardStatsModal() {
   // board.picks.length is only a fallback for the moment board is
   // populated before liveDraftStatus (both come from the same /live
   // response, so in practice they never diverge).
-  const desirePickOverride = useCardStore((s) => s.desirePickOverride);
+  const timingPickOverride = useCardStore((s) => s.timingPickOverride);
   const isDrafting = boardPhase === "drafting" && Array.isArray(board?.picks);
   const currentPick =
-    desirePickOverride ??
+    timingPickOverride ??
     (isDrafting ? (liveDraftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
   const totalPicks = board ? board.numSeats * board.picksPerPlayer : DEFAULT_TOTAL_PICKS;
 

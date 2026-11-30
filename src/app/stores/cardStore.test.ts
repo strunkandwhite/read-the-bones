@@ -97,6 +97,7 @@ function resetStores() {
     cardStatsLoading: false,
     worthCards: new Map(),
     worthModel: null,
+    timingModel: null,
     winStats: new Map(),
   });
 }
@@ -1270,23 +1271,87 @@ describe("cardStore — analytics debounce for plain-name search", () => {
   });
 });
 
-describe("cardStore — setDesirePickOverride", () => {
+describe("cardStore — fetchTimingModel (dev-only)", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  const timingResponse = {
+    cards: [],
+    model: { pooledSigma: 0.4, overdueHazard: 0.03 },
+  };
+
+  beforeEach(() => {
+    resetStores();
+    isLocalClientMock.mockReturnValue(true);
+    fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockImplementation(async (url: string | URL | Request) =>
+      String(url).includes("/api/cards/timing")
+        ? new Response(JSON.stringify(timingResponse))
+        : new Response("", { status: 404 })
+    );
+  });
+
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    isLocalClientMock.mockReturnValue(false);
+  });
+
+  it("hydration triggers the timing fetch and stores the model", async () => {
+    useCardStore
+      .getState()
+      .hydrate({ ...EMPTY_CARD_DATA, ingestionHash: "hash-v1" }, EMPTY_DRAFT_STATS);
+
+    await vi.waitFor(() => expect(useCardStore.getState().timingModel).not.toBeNull());
+
+    expect(fetchSpy).toHaveBeenCalledWith("/api/cards/timing");
+    expect(useCardStore.getState().timingModel).toEqual(timingResponse.model);
+  });
+
+  it("does not fetch when not a local client", async () => {
+    isLocalClientMock.mockReturnValue(false);
+
+    await useCardStore.getState().fetchTimingModel();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(useCardStore.getState().timingModel).toBeNull();
+  });
+
+  it("does not refetch for a hash it already fetched", async () => {
+    useCardStore.setState({ cardData: { ...EMPTY_CARD_DATA, ingestionHash: "hash-v1" } });
+    await vi.waitFor(() => expect(useCardStore.getState().timingModel).not.toBeNull());
+    fetchSpy.mockClear();
+
+    await useCardStore.getState().fetchTimingModel();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("clears the model on failure, then retries on the next call", async () => {
+    fetchSpy.mockRejectedValue(new Error("dev server mid-compile"));
+    await useCardStore.getState().fetchTimingModel();
+    expect(useCardStore.getState().timingModel).toBeNull();
+
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify(timingResponse)));
+    await useCardStore.getState().fetchTimingModel();
+    expect(useCardStore.getState().timingModel).toEqual(timingResponse.model);
+  });
+});
+
+describe("cardStore — setTimingPickOverride", () => {
   it("stores valid picks, flooring fractional input", () => {
-    useCardStore.getState().setDesirePickOverride(120);
-    expect(useCardStore.getState().desirePickOverride).toBe(120);
-    useCardStore.getState().setDesirePickOverride(45.7);
-    expect(useCardStore.getState().desirePickOverride).toBe(45);
+    useCardStore.getState().setTimingPickOverride(120);
+    expect(useCardStore.getState().timingPickOverride).toBe(120);
+    useCardStore.getState().setTimingPickOverride(45.7);
+    expect(useCardStore.getState().timingPickOverride).toBe(45);
   });
 
   it("normalizes null, NaN, and sub-1 picks to null (automatic)", () => {
-    useCardStore.getState().setDesirePickOverride(120);
-    useCardStore.getState().setDesirePickOverride(null);
-    expect(useCardStore.getState().desirePickOverride).toBeNull();
-    useCardStore.getState().setDesirePickOverride(Number.NaN);
-    expect(useCardStore.getState().desirePickOverride).toBeNull();
-    useCardStore.getState().setDesirePickOverride(0);
-    expect(useCardStore.getState().desirePickOverride).toBeNull();
-    useCardStore.getState().setDesirePickOverride(-3);
-    expect(useCardStore.getState().desirePickOverride).toBeNull();
+    useCardStore.getState().setTimingPickOverride(120);
+    useCardStore.getState().setTimingPickOverride(null);
+    expect(useCardStore.getState().timingPickOverride).toBeNull();
+    useCardStore.getState().setTimingPickOverride(Number.NaN);
+    expect(useCardStore.getState().timingPickOverride).toBeNull();
+    useCardStore.getState().setTimingPickOverride(0);
+    expect(useCardStore.getState().timingPickOverride).toBeNull();
+    useCardStore.getState().setTimingPickOverride(-3);
+    expect(useCardStore.getState().timingPickOverride).toBeNull();
   });
 });

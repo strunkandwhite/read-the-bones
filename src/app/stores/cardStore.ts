@@ -88,6 +88,8 @@ let worthFetchedForHash: string | null = null;
 // the reference used to decide whether recompute() must rebuild the card-stats
 // map. Same shape as worthFetchedForHash.
 let winStatsFetchedForHash: string | null = null;
+// Same marker for /api/cards/timing (dev-only route).
+let timingFetchedForHash: string | null = null;
 let lastWinStatsRef: Map<string, BulkWinStatsEntry> | null = null;
 
 /** Exported for tests to clear debounce and cache state between runs. */
@@ -105,6 +107,7 @@ export function _resetSearchState() {
   cardStatsCache = new Map();
   worthFetchedForHash = null;
   winStatsFetchedForHash = null;
+  timingFetchedForHash = null;
   lastWinStatsRef = null;
 }
 
@@ -161,6 +164,11 @@ interface WorthTableResponse {
   model: WorthModelSummary;
 }
 
+// The one fit parameter the table reads from /api/cards/timing.
+interface TimingModelSummary {
+  overdueHazard: number;
+}
+
 interface DraftListItem {
   id: string;
   name: string;
@@ -207,6 +215,8 @@ interface CardStoreState {
   // Worth model state (dev-only; populated from /api/cards/worth on localhost)
   worthCards: Map<string, WorthCard>;
   worthModel: WorthModelSummary | null;
+  // Pick-timing model (dev-only; populated from /api/cards/timing on localhost)
+  timingModel: TimingModelSummary | null;
   // Bulk decklist win rates (dev-only; populated from /api/cards/win-stats on
   // localhost). Merged into cardStatsMap by recompute() rather than delivered
   // inline on /api/cards, which refetches on every pick. Accepted staleness:
@@ -216,7 +226,7 @@ interface CardStoreState {
   winStats: Map<string, BulkWinStatsEntry>;
   // Dev-only override for the pick desire is evaluated at (null = automatic:
   // the live draft's current pick, else 1). Session state, not persisted.
-  desirePickOverride: number | null;
+  timingPickOverride: number | null;
 
   // Actions
   //
@@ -232,8 +242,9 @@ interface CardStoreState {
   selectCard: (name: string, excludeDraftId?: string) => Promise<void>;
   clearSelectedCard: () => void;
   fetchWorthTable: () => Promise<void>;
+  fetchTimingModel: () => Promise<void>;
   fetchWinStats: () => Promise<void>;
-  setDesirePickOverride: (pick: number | null) => void;
+  setTimingPickOverride: (pick: number | null) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -411,8 +422,9 @@ export const useCardStore = create<CardStoreState>()(
     // Worth model state
     worthCards: new Map(),
     worthModel: null,
+    timingModel: null,
     winStats: new Map(),
-    desirePickOverride: null,
+    timingPickOverride: null,
 
     // Derived state (initial empty values)
     scryfallDataMap: new Map(),
@@ -627,10 +639,10 @@ export const useCardStore = create<CardStoreState>()(
 
     clearSelectedCard: () => set({ selectedCard: null, cardStatsDetail: null }),
 
-    setDesirePickOverride: (pick) =>
+    setTimingPickOverride: (pick) =>
       set({
         // Guard against NaN and fractional input; the override is a pick number.
-        desirePickOverride:
+        timingPickOverride:
           pick !== null && Number.isFinite(pick) && pick >= 1 ? Math.floor(pick) : null,
       }),
 
@@ -661,6 +673,33 @@ export const useCardStore = create<CardStoreState>()(
         if (worthFetchedForHash !== currentHash) return;
         worthFetchedForHash = null;
         set({ worthCards: new Map(), worthModel: null });
+      }
+    },
+
+    fetchTimingModel: async () => {
+      // Dev-only: /api/cards/timing 404s in production builds, so production
+      // clients must never request it.
+      if (!isLocalClient()) return;
+
+      const currentHash = get().cardData.ingestionHash;
+      if (timingFetchedForHash === currentHash) return;
+      // Mark before awaiting so overlapping triggers don't double-fetch.
+      timingFetchedForHash = currentHash;
+
+      try {
+        const res = await fetch("/api/cards/timing");
+        if (!res.ok) throw new Error(`Timing fetch failed: ${res.status}`);
+        const data = (await res.json()) as { model?: TimingModelSummary };
+        // Only the fetch that still owns the marker may write.
+        if (timingFetchedForHash !== currentHash) return;
+        set({ timingModel: data.model ?? null });
+      } catch {
+        // Swallow: the dev server may still be compiling the route. Empty
+        // state hides the timing columns; clearing the marker lets the next
+        // ingestionHash trigger retry.
+        if (timingFetchedForHash !== currentHash) return;
+        timingFetchedForHash = null;
+        set({ timingModel: null });
       }
     },
 
@@ -705,6 +744,12 @@ export const useCardStore = create<CardStoreState>()(
 useCardStore.subscribe(
   (state) => state.cardData.ingestionHash,
   () => void useCardStore.getState().fetchWorthTable()
+);
+
+// Pick-timing model (dev-only): same trigger as the worth table.
+useCardStore.subscribe(
+  (state) => state.cardData.ingestionHash,
+  () => void useCardStore.getState().fetchTimingModel()
 );
 
 // Bulk win stats (dev-only): same trigger as the worth table — refetch

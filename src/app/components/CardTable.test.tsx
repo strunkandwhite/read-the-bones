@@ -4,7 +4,7 @@
  *
  * 1. Card-status subscriptions: a minimal probe component around
  *    useCardStatuses verifies the reactive contract without the table.
- * 2. The dev-only desire column: the FULL CardTable rendered through a
+ * 2. The dev-only usual-range and gone-by-next-pick columns: the FULL CardTable rendered through a
  *    virtualizer stub (the real @tanstack/react-virtual renders zero rows in
  *    jsdom's layout-less DOM), exercising the real TanStack table — column
  *    gating, pick-1 fallback, and the tableData clone memo that busts
@@ -18,8 +18,8 @@ import { useDraftStore } from "@/app/stores/draftStore";
 import { useLiveStore } from "@/app/stores/liveStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
 import { CardTable } from "./CardTable";
-import { desireAt, desireIndex, formatDesireIndex } from "./desireCurve";
-import type { WorthCard } from "@/core/worthModel";
+import { goneByNextPick } from "@/core/pickTiming";
+import { picksUntilNextTurn } from "@/core/snakeDraft";
 import type { EnrichedCardStats } from "@/core/types";
 
 const isLocalClientMock = vi.fn<() => boolean>(() => false);
@@ -101,6 +101,8 @@ beforeEach(() => {
     searchFilteredCards: [],
     availableCount: 0,
     drafts: [],
+    timingModel: null,
+    timingPickOverride: null,
   });
   useLiveStore.setState({
     seatToken: "test-token",
@@ -229,51 +231,43 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Desire column (dev-only) — rendered through the real table via the
-// virtualizer stub above.
+// Usual range and gone-by-next-pick columns (dev-only) — rendered through the
+// real table via the virtualizer stub above.
 // ---------------------------------------------------------------------------
 
+const OVERDUE_HAZARD = 0.03;
 const SIGMA = 0.5;
 
-function worthCardFixture(name: string, worth: number, geomean: number): WorthCard {
-  return {
-    card_name: name,
-    colors: "R",
-    is_land: false,
-    in_current_cube: true,
-    geomean,
-    games: 200,
-    wins: 100,
-    losses: 100,
-    wr: 0.5,
-    se: 0.03,
-    delta: worth,
-    expected: 0,
-    pvi: 1,
-    worth,
-    prior_only: false,
-    no_data: false,
-    act_by: null,
-  };
-}
-
-function tableCardFixture(name: string, geomean: number): EnrichedCardStats {
+function tableCardFixture(
+  name: string,
+  geomean: number,
+  extra: Partial<EnrichedCardStats> = {}
+): EnrichedCardStats {
   return {
     cardName: name,
     colors: ["R"],
     weightedGeomean: geomean,
     timesAvailable: 2,
+    pickSpread: SIGMA,
+    ...extra,
   } as unknown as EnrichedCardStats;
 }
 
-// Early Bird: taken almost immediately (geo 5). Late Bloomer: geo 300, desire
-// dashes at pick 1 and wakes up under a mid-draft override.
-const WORTH_SCALE = 0.05; // max |worth| across the two fixtures
-const earlyBird = { worth: 0.04, geomean: 5, sigma: SIGMA };
-const lateBloomer = { worth: 0.05, geomean: 300, sigma: SIGMA };
-
-function expectedIndex(pick: number, inputs: typeof earlyBird): string {
-  return formatDesireIndex(desireIndex(desireAt(pick, inputs), WORTH_SCALE)!);
+function expectedGoneLabel(
+  pick: number,
+  picksUntilNextTurn: number | null,
+  geomean: number
+): string {
+  const gone = goneByNextPick({
+    pick,
+    picksUntilNextTurn,
+    geomean,
+    sigma: SIGMA,
+    overdueHazard: OVERDUE_HAZARD,
+  });
+  if (gone === null) return "—";
+  const percent = `${Math.round(gone.probability * 100)}%`;
+  return gone.overdue ? `${percent} (overdue)` : percent;
 }
 
 function rowText(cardName: string): string {
@@ -283,92 +277,172 @@ function rowText(cardName: string): string {
   return row?.textContent ?? "";
 }
 
-describe("CardTable desire column (dev-only)", () => {
+function draftBoard(overrides: Record<string, unknown> = {}) {
+  return {
+    picks: [],
+    numSeats: 10,
+    picksPerPlayer: 45,
+    doublePickAfterRound: 25,
+    phase: "drafting",
+    seatNames: {},
+    bannedCards: [],
+    isSheetDraft: false,
+    redactedSeats: [],
+    ...overrides,
+  } as unknown as NonNullable<ReturnType<typeof useDraftStore.getState>["board"]>;
+}
+
+function liveStatus(latestPickN: number) {
+  return {
+    latestPickN,
+    nextSeat: null,
+    recentPicks: [],
+    matchCount: 0,
+    totalMatches: 0,
+  };
+}
+
+describe("CardTable usual range and gone columns (dev-only)", () => {
+  const cards = [
+    tableCardFixture("Early Bird", 5, { pickRange: { low: 3.2, high: 9.4 } }),
+    tableCardFixture("Late Bloomer", 300, { pickRange: { low: 150, high: 480 } }),
+  ];
+
   beforeEach(() => {
     isLocalClientMock.mockReturnValue(true);
     useCardStore.setState({
-      worthCards: new Map([
-        ["Early Bird", worthCardFixture("Early Bird", earlyBird.worth, earlyBird.geomean)],
-        ["Late Bloomer", worthCardFixture("Late Bloomer", lateBloomer.worth, lateBloomer.geomean)],
-      ]),
-      worthModel: {
-        a: 0,
-        b: 0,
-        tau: 0.03,
-        tau0: 0.035,
-        sigma: SIGMA,
-        tau_a: 0.01,
-        kappa: 0.5,
-        baselines: {},
-        pair_edges: {},
-      },
-      desirePickOverride: null,
+      timingModel: { overdueHazard: OVERDUE_HAZARD },
+      timingPickOverride: null,
     });
   });
 
-  const cards = [tableCardFixture("Early Bird", 5), tableCardFixture("Late Bloomer", 300)];
-
-  it("renders desire at pick 1 when no draft is active", () => {
+  it("renders the range and gone columns at pick 1 when no draft is active", () => {
     render(<CardTable cards={cards} />);
 
-    expect(screen.getByText(/Desire \(1\)/)).toBeTruthy();
-    expect(rowText("Early Bird")).toContain(expectedIndex(1, earlyBird));
-    // Late-geo card at pick 1: danger is remote, index rounds to 0 → dash.
-    expect(rowText("Late Bloomer")).toContain("—");
+    expect(screen.getByText("Usual range")).toBeTruthy();
+    expect(screen.getByText(/Gone by next pick \(1\)/)).toBeTruthy();
+    // No draft: 10 seats, a window of two snake turns, 450 picks.
+    expect(rowText("Early Bird")).toContain("3–9");
+    expect(rowText("Early Bird")).toContain(expectedGoneLabel(1, 20, 5));
+    // The range is clipped to the draft's size.
+    expect(rowText("Late Bloomer")).toContain("150–450");
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(1, 20, 300));
   });
 
-  it("hides the worth-model columns off localhost", () => {
+  it("hides both columns, and the retired ones, off localhost", () => {
     isLocalClientMock.mockReturnValue(false);
     render(<CardTable cards={cards} />);
 
-    expect(screen.queryByText(/Desire/)).toBeNull();
+    expect(screen.queryByText("Usual range")).toBeNull();
+    expect(screen.queryByText(/Gone by next pick/)).toBeNull();
     expect(screen.queryByText("Worth")).toBeNull();
     expect(screen.queryByText("PVI")).toBeNull();
+    expect(screen.queryByText(/Desire/)).toBeNull();
   });
 
-  it("live-recalculates desire when the pick override changes (row cache-bust regression)", async () => {
-    // Regression for the tableData clone memo: TanStack caches each row's
-    // accessor values keyed by data identity only, so without the clone the
-    // header would update while the cells served stale pre-override values.
+  it("shows a dash in the gone column until the timing model arrives", () => {
+    useCardStore.setState({ timingModel: null });
     render(<CardTable cards={cards} />);
-    expect(rowText("Late Bloomer")).toContain("—");
 
-    await act(async () => {
-      useCardStore.setState({ desirePickOverride: 250 });
-    });
-
-    expect(screen.getByText(/Desire \(250\)/)).toBeTruthy();
-    expect(rowText("Late Bloomer")).toContain(expectedIndex(250, lateBloomer));
-    expect(rowText("Early Bird")).toContain(expectedIndex(250, earlyBird));
-
-    await act(async () => {
-      useCardStore.setState({ desirePickOverride: null });
-    });
-
-    expect(screen.getByText(/Desire \(1\)/)).toBeTruthy();
-    expect(rowText("Late Bloomer")).toContain("—");
+    expect(rowText("Early Bird")).toContain("3–9");
+    expect(rowText("Early Bird")).not.toMatch(/\d+%/);
   });
 
-  it("evaluates desire at latestPickN + 1, not board.picks.length + 1, when redacted picks leave gaps", () => {
-    // 16 stored pick rows, but MAX(pick_n) — liveDraftStatus.latestPickN — is
-    // 20: 4 picks were made by opted-out seats and were never stored under
-    // ingest-time redaction. A `board.picks.length`-based implementation
-    // would evaluate desire at pick 17 instead of pick 21.
-    //
-    // Mid Curve (geomean 30) sits in the transitional zone of the desire
-    // curve where pick 17 and pick 21 produce visibly different indices
-    // (+49 vs +52) — Early Bird/Late Bloomer are already saturated or dashed
-    // across that narrow a pick range and can't distinguish the two.
-    const midCurve = { worth: 0.04, geomean: 30, sigma: SIGMA };
-    useCardStore.setState({
-      worthCards: new Map([
-        ["Early Bird", worthCardFixture("Early Bird", earlyBird.worth, earlyBird.geomean)],
-        ["Late Bloomer", worthCardFixture("Late Bloomer", lateBloomer.worth, lateBloomer.geomean)],
-        ["Mid Curve", worthCardFixture("Mid Curve", midCurve.worth, midCurve.geomean)],
-      ]),
+  it("keeps the two columns independent", () => {
+    render(
+      <CardTable
+        cards={[
+          tableCardFixture("No Range", 5),
+          tableCardFixture("No Spread", 5, {
+            pickRange: { low: 3, high: 9 },
+            pickSpread: undefined,
+          }),
+        ]}
+      />
+    );
+
+    expect(rowText("No Range")).not.toContain("–");
+    expect(rowText("No Range")).toContain(expectedGoneLabel(1, 20, 5));
+    expect(rowText("No Spread")).toContain("3–9");
+    expect(rowText("No Spread")).not.toMatch(/\d+%/);
+  });
+
+  it("recomputes the gone column when the pick override changes (row cache-bust regression)", async () => {
+    // TanStack caches each row's accessor values keyed by data identity only,
+    // so without the tableData clone the header would update while the cells
+    // served stale pre-override values.
+    render(<CardTable cards={cards} />);
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(1, 20, 300));
+
+    await act(async () => {
+      useCardStore.setState({ timingPickOverride: 250 });
     });
+
+    expect(screen.getByText(/Gone by next pick \(250\)/)).toBeTruthy();
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(250, 20, 300));
+    expect(rowText("Early Bird")).toContain(expectedGoneLabel(250, 20, 5));
+    expect(rowText("Early Bird")).toContain("(overdue)");
+
+    await act(async () => {
+      useCardStore.setState({ timingPickOverride: null });
+    });
+
+    expect(screen.getByText(/Gone by next pick \(1\)/)).toBeTruthy();
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(1, 20, 300));
+  });
+
+  it("uses an 8-seat draft's own window and total", () => {
     useDraftStore.setState({
-      board: {
+      selectedSeat: 1,
+      board: draftBoard({ numSeats: 8, picksPerPlayer: 30, doublePickAfterRound: null }),
+      liveDraftStatus: liveStatus(0),
+    });
+
+    render(<CardTable cards={cards} />);
+
+    const eightSeatWindow = picksUntilNextTurn(1, 1, {
+      numSeats: 8,
+      picksPerPlayer: 30,
+      doublePickAfterRound: null,
+    });
+    const tenSeatWindow = picksUntilNextTurn(1, 1, {
+      numSeats: 10,
+      picksPerPlayer: 45,
+      doublePickAfterRound: 25,
+    });
+    expect(eightSeatWindow).not.toBe(tenSeatWindow);
+    expect(rowText("Early Bird")).toContain(expectedGoneLabel(1, eightSeatWindow, 5));
+    // 8 × 30 = 240 picks: the range clips to the draft, not to 450.
+    expect(rowText("Late Bloomer")).toContain("150–240");
+  });
+
+  it("shows a dash for the gone column when the selected seat has no further pick", () => {
+    useDraftStore.setState({
+      selectedSeat: 1,
+      board: draftBoard({ numSeats: 2, picksPerPlayer: 2, doublePickAfterRound: null }),
+      liveDraftStatus: liveStatus(3),
+    });
+
+    render(<CardTable cards={[tableCardFixture("Early Bird", 5)]} />);
+
+    // Pick 4 is seat 1's last pick; picksUntilNextTurn(4, 1) is null.
+    expect(rowText("Early Bird")).not.toMatch(/\d+%/);
+  });
+
+  it("shows a dash once any copy of the card has been taken", () => {
+    useCardStore.setState({ takenCardCounts: new Map([["Early Bird", 1]]) });
+
+    render(<CardTable cards={cards} />);
+
+    expect(rowText("Early Bird")).not.toMatch(/\d+%/);
+    expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(1, 20, 300));
+  });
+
+  it("evaluates at latestPickN + 1, not board.picks.length + 1, when redacted picks leave gaps", () => {
+    // 16 stored pick rows, but MAX(pick_n) is 20: 4 picks by opted-out seats
+    // were never stored. The header must read pick 21.
+    useDraftStore.setState({
+      board: draftBoard({
         picks: Array.from({ length: 16 }, (_, i) => ({
           pickN: i + 1,
           seat: 1,
@@ -377,36 +451,14 @@ describe("CardTable desire column (dev-only)", () => {
           colorIdentity: [],
           manaCost: "",
         })),
-        numSeats: 10,
-        picksPerPlayer: 45,
-        doublePickAfterRound: 25,
-        phase: "drafting",
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-      liveDraftStatus: {
-        latestPickN: 20,
-        nextSeat: null,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
+      }),
+      liveDraftStatus: liveStatus(20),
     });
 
-    render(<CardTable cards={[...cards, tableCardFixture("Mid Curve", midCurve.geomean)]} />);
+    render(<CardTable cards={cards} />);
 
-    const brokenIndex = expectedIndex(17, midCurve);
-    const fixedIndex = expectedIndex(21, midCurve);
-    // Guard against a coincidental match between pick 17 and pick 21 values,
-    // which would let a `.length`-based implementation slip through unnoticed.
-    expect(fixedIndex).not.toBe(brokenIndex);
-
-    expect(screen.getByText(/Desire \(21\)/)).toBeTruthy();
-    expect(screen.queryByText(/Desire \(17\)/)).toBeNull();
-    expect(rowText("Mid Curve")).toContain(fixedIndex);
-    expect(rowText("Mid Curve")).not.toContain(brokenIndex);
+    expect(screen.getByText(/Gone by next pick \(21\)/)).toBeTruthy();
+    expect(screen.queryByText(/Gone by next pick \(17\)/)).toBeNull();
   });
 });
 

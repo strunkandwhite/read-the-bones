@@ -509,7 +509,7 @@ describe("CardStatsModal", () => {
             selectCard: vi.fn(),
             worthCards: new Map([[mockWorthCard.card_name, mockWorthCard]]),
             worthModel: mockWorthModel,
-            desirePickOverride: null,
+            timingPickOverride: null,
           })
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(

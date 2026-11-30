@@ -13,7 +13,6 @@ import {
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { EnrichedCardStats } from "@/core/types";
-import type { WorthCard } from "@/core/worthModel";
 import { filterCardsByColor } from "@/core/colorFilter";
 import { displayManaCost } from "@/core/manaCost";
 import { ManaSymbols, ColorPills } from "./ManaSymbols";
@@ -25,8 +24,9 @@ import { useCardStore } from "../stores/cardStore";
 import { useDraftStore } from "../stores/draftStore";
 import { useCardStatuses } from "../stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
-import { desireAt, desireIndex, formatDesireIndex, maxAbsWorth } from "./desireCurve";
-import { formatSignedPercent, formatSignedZ } from "./worthFormat";
+import { clipRange, DEFAULT_TOTAL_PICKS } from "@/core/pickTiming";
+import { getTotalPicks, picksUntilNextTurn } from "@/core/snakeDraft";
+import { formatUsualRange, goneCell, type TimingContext } from "./pickTimingCells";
 
 export interface CardTableProps {
   cards: EnrichedCardStats[];
@@ -34,6 +34,8 @@ export interface CardTableProps {
 }
 
 const columnHelper = createColumnHelper<EnrichedCardStats>();
+
+const DEFAULT_NUM_SEATS = 10;
 
 export const WORTH_EXPLANATION = `Best estimate of the win-rate points this card adds to a deck, vs its color's baseline.
 
@@ -54,24 +56,11 @@ Weighting factors:
 • Unpicked cards: 0.5x weight (position set to pool size)
 • Session recency: a recent draft counts for more than an old one, and drafts sharing a date count as one session, not one per pod`;
 
-/** Shared cell renderer for the dev-only Worth and PVI columns. */
-function renderWorthModelValue(
-  worthCard: WorthCard | undefined,
-  value: number | null | undefined,
-  format: (value: number) => string = formatSignedPercent
-) {
-  if (!worthCard || worthCard.no_data || value == null) {
-    return <span className="text-sm text-zinc-400 dark:text-zinc-500">—</span>;
-  }
-  return (
-    <span
-      className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-200"
-      title={`${worthCard.games} games${worthCard.prior_only ? " · prior only" : ""}`}
-    >
-      {format(value)}
-    </span>
-  );
-}
+const USUAL_RANGE_EXPLANATION = `Where this card normally gets picked: the 10th to 90th percentile of the pick positions it has gone at, so about four times in five it goes inside this range. Clipped to the draft's size. "—" = too few picks to say.`;
+
+const GONE_EXPLANATION = `The measured chance someone else takes this card before your next pick, evaluated at the pick in the header: the live draft's current pick, or pick 1 when no draft is in progress. Uses your selected seat's real window (two snake turns with no seat selected).
+
+"(overdue)" = the card is already past where it usually goes, so the estimate is the cube-wide rate at which overdue cards get taken. "—" = no spread to measure, the first copy is already gone, or your seat has no further pick.`;
 
 export function CardTable({ cards, onCardClick }: CardTableProps) {
   useSlowRenderTracking("card_table");
@@ -83,13 +72,13 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   const takenCardNames = useCardStore((s) => s.takenCardNamesSet);
   const takenCardCounts = useCardStore((s) => s.takenCardCounts);
   const seatCardNames = useCardStore((s) => s.seatCardNames);
-  const worthCards = useCardStore((s) => s.worthCards);
-  const worthModel = useCardStore((s) => s.worthModel);
+  const timingModel = useCardStore((s) => s.timingModel);
   const board = useDraftStore((s) => s.board);
+  const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
 
-  // Desire is state-dependent: evaluated at the live draft's current pick
-  // while drafting, at pick 1 (a draft-start priority board) otherwise.
+  // Gone-by-next-pick is state-dependent: evaluated at the live draft's current
+  // pick while drafting, at pick 1 (a draft-start priority board) otherwise.
   // The dev-only settings override wins over both when set.
   //
   // board.picks.length is not a reliable pick count once ingest-time
@@ -99,14 +88,35 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   // correct source; board.picks.length is only a fallback for the moment
   // board is populated before liveDraftStatus (both are set together from
   // the same /live response, so in practice they never diverge).
-  const desirePickOverride = useCardStore((s) => s.desirePickOverride);
+  const timingPickOverride = useCardStore((s) => s.timingPickOverride);
   const isDrafting = board?.phase === "drafting" && Array.isArray(board.picks);
   const currentPick =
-    desirePickOverride ??
+    timingPickOverride ??
     (isDrafting ? (liveDraftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
 
-  // Desire-index denominator: the cube's largest |worth| (see desireCurve.ts).
-  const worthScale = useMemo(() => maxAbsWorth(worthCards.values()), [worthCards]);
+  // The window comes from the active draft's own settings: pods differ in
+  // seat count and length. With no seat selected the window is two snake turns.
+  const totalPicks = board
+    ? getTotalPicks(board.numSeats, board.picksPerPlayer)
+    : DEFAULT_TOTAL_PICKS;
+  const timingContext: TimingContext | null = useMemo(() => {
+    if (timingModel === null) return null;
+    const numSeats = board?.numSeats ?? DEFAULT_NUM_SEATS;
+    const untilNextTurn =
+      board && selectedSeat !== null
+        ? picksUntilNextTurn(currentPick, selectedSeat, {
+            numSeats: board.numSeats,
+            picksPerPlayer: board.picksPerPlayer,
+            doublePickAfterRound: board.doublePickAfterRound,
+          })
+        : 2 * numSeats;
+    return {
+      pick: currentPick,
+      picksUntilNextTurn: untilNextTurn,
+      totalPicks,
+      overdueHazard: timingModel.overdueHazard,
+    };
+  }, [timingModel, board, selectedSeat, currentPick, totalPicks]);
 
   const [sorting, setSorting] = useState<SortingState>([{ id: "pickScore", desc: false }]);
 
@@ -138,9 +148,8 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
       manaCost: showSm,
       type: isDesktopOrWider,
       colors: showSm,
-      worth: isDesktopOrWider,
-      pvi: isDesktopOrWider,
-      desire: isDesktopOrWider,
+      usualRange: isDesktopOrWider,
+      gone: isDesktopOrWider,
     };
   }, [breakpoint, isDesktopOrWider]);
 
@@ -178,6 +187,14 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
       });
     },
     []
+  );
+
+  // Identity changes with every input of the gone column, so it doubles as the
+  // dependency that rebuilds the columns and busts the row value caches.
+  const goneFor = useCallback(
+    (card: EnrichedCardStats) =>
+      goneCell(card, (takenCardCounts?.get(card.cardName) ?? 0) > 0, timingContext),
+    [takenCardCounts, timingContext]
   );
 
   const columns = useMemo(
@@ -261,113 +278,46 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
       ...(isLocalClient()
         ? [
             columnHelper.accessor(
-              (row) => {
-                const worthCard = worthCards.get(row.cardName);
-                return worthCard != null && !worthCard.no_data && worthCard.worth != null
-                  ? worthCard.worth
-                  : undefined;
-              },
+              (row) => (row.pickRange ? clipRange(row.pickRange, totalPicks).low : undefined),
               {
-                id: "worth",
-                size: 90,
+                id: "usualRange",
+                size: 110,
                 sortUndefined: "last",
                 header: () => (
                   <span className="inline-flex items-center">
-                    Worth
-                    <InfoTooltip align="right" text={WORTH_EXPLANATION} />
+                    Usual range
+                    <InfoTooltip align="right" text={USUAL_RANGE_EXPLANATION} />
                   </span>
                 ),
-                cell: ({ row }) => {
-                  const worthCard = worthCards.get(row.original.cardName);
-                  return renderWorthModelValue(worthCard, worthCard?.worth);
-                },
-              }
-            ),
-            columnHelper.accessor(
-              (row) => {
-                const worthCard = worthCards.get(row.cardName);
-                return worthCard != null && !worthCard.no_data && worthCard.pvi != null
-                  ? worthCard.pvi
-                  : undefined;
-              },
-              {
-                id: "pvi",
-                size: 85,
-                sortUndefined: "last",
-                header: () => (
-                  <span className="inline-flex items-center">
-                    PVI
-                    <InfoTooltip align="right" text={PVI_EXPLANATION} />
+                cell: ({ row }) => (
+                  <span className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                    {formatUsualRange(
+                      row.original.pickRange ? clipRange(row.original.pickRange, totalPicks) : null
+                    )}
                   </span>
                 ),
-                cell: ({ row }) => {
-                  const worthCard = worthCards.get(row.original.cardName);
-                  return renderWorthModelValue(worthCard, worthCard?.pvi, formatSignedZ);
-                },
               }
             ),
-            columnHelper.accessor(
-              (row) => {
-                const worthCard = worthCards.get(row.cardName);
-                if (
-                  worthCard == null ||
-                  worthCard.no_data ||
-                  worthCard.worth == null ||
-                  worthCard.geomean == null ||
-                  worthModel == null ||
-                  worthModel.sigma <= 0
-                ) {
-                  return undefined;
-                }
-                const index = desireIndex(
-                  desireAt(currentPick, {
-                    worth: worthCard.worth,
-                    geomean: worthCard.geomean,
-                    sigma: worthModel.sigma,
-                  }),
-                  worthScale
-                );
-                return index ?? undefined;
-              },
-              {
-                id: "desire",
-                size: 105,
-                sortUndefined: "last",
-                header: () => (
-                  <span className="inline-flex items-center">
-                    Desire ({currentPick})
-                    <InfoTooltip align="right" text={DESIRE_EXPLANATION} />
-                  </span>
-                ),
-                cell: ({ row, getValue }) => {
-                  const worthCard = worthCards.get(row.original.cardName);
-                  const value = getValue();
-                  if (worthCard == null || value === undefined) {
-                    return <span className="text-sm text-zinc-400 dark:text-zinc-500">—</span>;
-                  }
-                  const label = formatDesireIndex(value);
-                  if (label === "—") {
-                    return <span className="text-sm text-zinc-400 dark:text-zinc-500">—</span>;
-                  }
-                  const flags = [
-                    worthCard.prior_only ? "prior only" : null,
-                    worthCard.is_land ? "land (unreliable)" : null,
-                  ].filter(Boolean);
-                  return (
-                    <span
-                      className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-200"
-                      title={[`${worthCard.games} games`, ...flags].join(" · ")}
-                    >
-                      {label}
-                    </span>
-                  );
-                },
-              }
-            ),
+            columnHelper.accessor((row) => goneFor(row).value ?? undefined, {
+              id: "gone",
+              size: 140,
+              sortUndefined: "last",
+              header: () => (
+                <span className="inline-flex items-center">
+                  Gone by next pick ({currentPick})
+                  <InfoTooltip align="right" text={GONE_EXPLANATION} />
+                </span>
+              ),
+              cell: ({ row }) => (
+                <span className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                  {goneFor(row.original).label}
+                </span>
+              ),
+            }),
           ]
         : []),
     ],
-    [currentCubeCopies, worthCards, worthModel, currentPick, worthScale]
+    [currentCubeCopies, currentPick, totalPicks, goneFor]
   );
 
   const filteredData = useMemo(() => {
@@ -376,15 +326,15 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
 
   // TanStack caches each row's accessor values keyed ONLY by data identity
   // (getCoreRowModel memoizes on options.data; row.getValue caches per
-  // column id). The worth/desire accessors close over store state, so their
+  // column id). The timing accessors close over store state, so their
   // cached values go stale when that state changes without a data refetch —
-  // e.g. the worth table arriving after cards, or the desire pick override
+  // e.g. the timing model arriving after cards, or the pick override
   // changing. Cloning the array whenever any accessor input changes forces
   // the row model (and its value caches) to rebuild.
   const tableData = useMemo(
     () => [...filteredData],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the "unnecessary" deps ARE the point: they bust TanStack's per-row value caches when accessor inputs change
-    [filteredData, worthCards, worthModel, currentPick, worthScale]
+    [filteredData, goneFor, totalPicks]
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table API is incompatible with React Compiler memoization
