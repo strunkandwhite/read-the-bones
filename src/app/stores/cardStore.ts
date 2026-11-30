@@ -5,7 +5,6 @@ import { useDraftStore } from "./draftStore";
 import type { CardStatsResponse } from "@/core/getCards";
 import type { DraftStatsResponse } from "@/core/getDraftStats";
 import type { ScryCard, EnrichedCardStats } from "@/core/types";
-import type { WorthCard } from "@/core/worthModel";
 import type { PartnerEntry } from "@/core/partners";
 import type { ColorFilterMode } from "@/core/colorFilter";
 import { isLocalClient } from "@/core/isLocal";
@@ -79,15 +78,11 @@ interface CardStatsCacheEntry {
 }
 let cardStatsCache = new Map<string, CardStatsCacheEntry>();
 
-// Module-scoped cache marker for /api/cards/worth (dev-only route).
-// Records the ingestionHash the worth table was fetched for, so the table is
-// refetched only when the hash changes. Reset to null on failure so the next
-// hash-change trigger retries (the dev server may have been mid-compile).
-let worthFetchedForHash: string | null = null;
-
 // Module-scoped cache marker for /api/cards/win-stats (dev-only route), and
 // the reference used to decide whether recompute() must rebuild the card-stats
-// map. Same shape as worthFetchedForHash.
+// map. Records the ingestionHash the data was fetched for, so it is refetched
+// only when the hash changes; reset to null on failure so the next trigger
+// retries (the dev server may have been mid-compile).
 let winStatsFetchedForHash: string | null = null;
 // Same marker for /api/cards/timing (dev-only route).
 let timingFetchedForHash: string | null = null;
@@ -106,7 +101,6 @@ export function _resetSearchState() {
   cachedScryfallDataMap = new Map();
   cachedCardStatsMap = new Map();
   cardStatsCache = new Map();
-  worthFetchedForHash = null;
   winStatsFetchedForHash = null;
   timingFetchedForHash = null;
   lastWinStatsRef = null;
@@ -145,10 +139,6 @@ export type CardStatsData = {
   times_banned: number;
   color_pair_breakdown: Array<{ colorPair: string; percentage: number; deckCount: number }>;
 };
-
-interface WorthTableResponse {
-  cards: WorthCard[];
-}
 
 // The one fit parameter the table reads from /api/cards/timing.
 interface TimingModelSummary {
@@ -200,8 +190,6 @@ interface CardStoreState {
   // Cards most often maindecked with the selected card (dev-only; from /api/cards/partners on localhost)
   cardPartners: PartnerEntry[];
 
-  // Worth model state (dev-only; populated from /api/cards/worth on localhost)
-  worthCards: Map<string, WorthCard>;
   // Pick-timing model (dev-only; populated from /api/cards/timing on localhost)
   timingModel: TimingModelSummary | null;
   // Bulk decklist win rates (dev-only; populated from /api/cards/win-stats on
@@ -228,7 +216,6 @@ interface CardStoreState {
   clearSearch: () => void;
   selectCard: (name: string, excludeDraftId?: string) => Promise<void>;
   clearSelectedCard: () => void;
-  fetchWorthTable: () => Promise<void>;
   fetchTimingModel: () => Promise<void>;
   fetchWinStats: () => Promise<void>;
   setTimingPickOverride: (pick: number | null) => void;
@@ -407,8 +394,6 @@ export const useCardStore = create<CardStoreState>()(
     cardPartners: [],
     cardStatsLoading: false,
 
-    // Worth model state
-    worthCards: new Map(),
     timingModel: null,
     winStats: new Map(),
     timingPickOverride: null,
@@ -647,36 +632,6 @@ export const useCardStore = create<CardStoreState>()(
           pick !== null && Number.isFinite(pick) && pick >= 1 ? Math.floor(pick) : null,
       }),
 
-    fetchWorthTable: async () => {
-      // Dev-only: /api/cards/worth 404s in production builds, so production
-      // clients must never request it.
-      if (!isLocalClient()) return;
-
-      const currentHash = get().cardData.ingestionHash;
-      if (worthFetchedForHash === currentHash) return;
-      // Mark before awaiting so overlapping triggers don't double-fetch.
-      worthFetchedForHash = currentHash;
-
-      try {
-        const res = await fetch("/api/cards/worth");
-        if (!res.ok) throw new Error(`Worth fetch failed: ${res.status}`);
-        const data: WorthTableResponse = await res.json();
-        // A newer hash may have started its own fetch while this one was in
-        // flight; only the fetch that still owns the marker may write.
-        if (worthFetchedForHash !== currentHash) return;
-        const worthCards = new Map(data.cards.map((card) => [card.card_name, card]));
-        set({ worthCards });
-      } catch {
-        // Swallow: the dev server may still be compiling the route. Empty
-        // state hides the worth UI; clearing the marker lets the next
-        // ingestionHash trigger retry. A stale failure must not clobber a
-        // newer fetch's data or marker.
-        if (worthFetchedForHash !== currentHash) return;
-        worthFetchedForHash = null;
-        set({ worthCards: new Map() });
-      }
-    },
-
     fetchTimingModel: async () => {
       // Dev-only: /api/cards/timing 404s in production builds, so production
       // clients must never request it.
@@ -738,22 +693,15 @@ export const useCardStore = create<CardStoreState>()(
   }))
 );
 
-// Worth table (dev-only): fetch whenever the committed card data's
+// Pick-timing model (dev-only): fetch whenever the committed card data's
 // ingestionHash changes — fires after SSR hydration and after any fetch that
-// landed new data. fetchWorthTable itself no-ops off localhost and when the
-// hash is one it already fetched for.
-useCardStore.subscribe(
-  (state) => state.cardData.ingestionHash,
-  () => void useCardStore.getState().fetchWorthTable()
-);
-
-// Pick-timing model (dev-only): same trigger as the worth table.
+// landed new data. fetchTimingModel itself no-ops off localhost.
 useCardStore.subscribe(
   (state) => state.cardData.ingestionHash,
   () => void useCardStore.getState().fetchTimingModel()
 );
 
-// Bulk win stats (dev-only): same trigger as the worth table — refetch
+// Bulk win stats (dev-only): same trigger as the timing model — refetch
 // whenever the committed card data's ingestionHash changes. fetchWinStats
 // no-ops off localhost and when the hash is one it already fetched for.
 useCardStore.subscribe(

@@ -59,7 +59,6 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
   // Card store
   const scryfallData = useCardStore((s) => s.scryfallDataMap);
   const cardStats = useCardStore((s) => s.cardStatsMap);
-  const worthCards = useCardStore((s) => s.worthCards);
 
   const isAuthed = useIsAuthed();
   const localDeckMode = useLocalDeckMode();
@@ -299,7 +298,6 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
             columns={state.zones.sideboard}
             scryfallData={scryfallData}
             cardStats={cardStats}
-            worthCards={worthCards}
             floatedCards={effectiveFloatedCards}
             queuedCardNames={effectiveQueuedCardNames}
             onRemoveFloat={handleRemoveFloat}
@@ -311,7 +309,6 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
             columns={state.zones.deck}
             scryfallData={scryfallData}
             cardStats={cardStats}
-            worthCards={worthCards}
             floatedCards={effectiveFloatedCards}
             queuedCardNames={effectiveQueuedCardNames}
             onRemoveFloat={handleRemoveFloat}

@@ -11,12 +11,12 @@ import {
 } from "@/core/deckBuilder";
 import { colorSourceSplits, isNotableColor } from "@/core/manaSources";
 import { isLand, isCreature } from "@/core/cardTypes";
+import { countOffColorCards } from "@/core/offColor";
 import { isLocalClient } from "@/core/isLocal";
 import { ColorPills } from "../ManaSymbols";
 import type { DeckColumnKey } from "@/core/deckBuilder";
 import type { ColorSourceSplit, ManaColor } from "@/core/manaSources";
 import type { ColumnMap, ScryCard, CardStats } from "@/core/types";
-import type { WorthCard } from "@/core/worthModel";
 
 const BASIC_LAND_SET = new Set(["Plains", "Island", "Swamp", "Mountain", "Forest"]);
 
@@ -51,7 +51,6 @@ interface DeckZoneProps {
   columns: ColumnMap;
   scryfallData: Map<string, ScryCard>;
   cardStats: Map<string, CardStats>;
-  worthCards: Map<string, WorthCard>;
   floatedCards: string[];
   queuedCardNames: string[];
   onRemoveFloat?: (cardName: string) => void;
@@ -63,7 +62,6 @@ export function DeckZone({
   columns,
   scryfallData,
   cardStats,
-  worthCards,
   floatedCards,
   queuedCardNames,
   onRemoveFloat,
@@ -108,6 +106,22 @@ export function DeckZone({
     if (!isLocal || zone !== "deck") return [];
     const cardNames = columnKeysForZone(zone).flatMap((key) => columns[key] ?? []);
     return colorSourceSplits(cardNames, scryfallData).filter(isNotableColor);
+  }, [isLocal, zone, columns, scryfallData]);
+
+  // Descriptive only: how many maindeck spells sit outside the deck's inferred
+  // colors. Localhost-only, like the color-source readout above.
+  const offColorCount = useMemo(() => {
+    if (!isLocal || zone !== "deck") return null;
+    const deckCards = columnKeysForZone(zone)
+      .flatMap((key) => columns[key] ?? [])
+      .map((name) => {
+        const card = scryfallData.get(name);
+        return {
+          colorIdentity: card?.colorIdentity ?? [],
+          isLand: BASIC_LAND_SET.has(name) || isLand(card?.typeLine ?? ""),
+        };
+      });
+    return countOffColorCards(deckCards);
   }, [isLocal, zone, columns, scryfallData]);
 
   // Compute which specific card instances are floated.
@@ -189,7 +203,6 @@ export function DeckZone({
       zone={zone}
       scryfallData={scryfallData}
       cardStats={cardStats}
-      worthCards={worthCards}
       floatedIndices={floatedIndices}
       queuedIndices={queuedIndices}
       onRemoveFloat={onRemoveFloat}
@@ -224,6 +237,9 @@ export function DeckZone({
           <span className="text-[11px] text-zinc-500">
             {creatureCount}c · {spellCount}s · {landCount}l
           </span>
+        )}
+        {offColorCount !== null && totalCards > 0 && (
+          <span className="text-[11px] text-zinc-500">Off-color cards: {offColorCount}</span>
         )}
         {colorSplits.length > 0 && (
           <span className="flex items-center gap-1.5 text-[11px] text-zinc-500">

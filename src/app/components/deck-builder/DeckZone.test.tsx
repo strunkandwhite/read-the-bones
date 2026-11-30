@@ -26,7 +26,6 @@ function renderZone(
         columns={{ ...createEmptyColumnMap(zone), ...cardsByColumn }}
         scryfallData={new Map()}
         cardStats={new Map()}
-        worthCards={new Map()}
         floatedCards={[]}
         queuedCardNames={[]}
         {...props}
@@ -173,5 +172,52 @@ describe("DeckZone color sources", () => {
     renderZone("sideboard", { "mv-2": ["Tarmogoyf"], lands: ["Forest"] }, { scryfallData });
 
     expect(within(zoneHeader("sideboard")).queryByText("/8")).toBeNull();
+  });
+});
+
+describe("DeckZone off-color count", () => {
+  function spell(name: string, colorIdentity: string[]): [string, ScryCard] {
+    return [
+      name,
+      {
+        name,
+        imageUri: "",
+        manaCost: "",
+        manaValue: 2,
+        typeLine: "Creature — Test",
+        colors: colorIdentity,
+        colorIdentity,
+        oracleText: "",
+      },
+    ];
+  }
+
+  const scryfallData = new Map<string, ScryCard>([
+    spell("White Knight", ["W"]),
+    spell("Red Splash", ["R"]),
+  ]);
+
+  /** Ten white cards and one red: the red card is a splash outside the W label. */
+  const SPLASH_DECK: ColumnMap = {
+    "mv-2": [...Array(10).fill("White Knight"), "Red Splash"],
+  };
+
+  it("shows how many maindeck cards fall outside the deck's colors", () => {
+    renderZone("deck", SPLASH_DECK, { scryfallData });
+
+    expect(within(zoneHeader("deck")).getByText("Off-color cards: 1")).toBeTruthy();
+  });
+
+  it("does not show the count off localhost", () => {
+    isLocalClientMock.mockReturnValue(false);
+    renderZone("deck", SPLASH_DECK, { scryfallData });
+
+    expect(within(zoneHeader("deck")).queryByText(/Off-color cards/)).toBeNull();
+  });
+
+  it("does not show the count for the sideboard", () => {
+    renderZone("sideboard", SPLASH_DECK, { scryfallData });
+
+    expect(within(zoneHeader("sideboard")).queryByText(/Off-color cards/)).toBeNull();
   });
 });

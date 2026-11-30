@@ -9,9 +9,8 @@ import {
   type CardStatsData,
 } from "./cardStore";
 import type { EnrichedCardStats } from "@/core/types";
-import type { WorthCard } from "@/core/worthModel";
 
-// Default to a non-local client; worth-table tests flip this to true.
+// Default to a non-local client; timing and win-stats tests flip this to true.
 const { isLocalClientMock } = vi.hoisted(() => ({
   isLocalClientMock: vi.fn(() => false),
 }));
@@ -95,7 +94,6 @@ function resetStores() {
     selectedCard: null,
     cardStatsDetail: null,
     cardStatsLoading: false,
-    worthCards: new Map(),
     timingModel: null,
     winStats: new Map(),
   });
@@ -1020,128 +1018,6 @@ describe("cardStore — card stats modal", () => {
       expect(urls.some((url: string) => url.includes("/api/cards/partners"))).toBe(false);
       expect(useCardStore.getState().cardPartners).toEqual([]);
     });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Worth table (dev-only)
-// ---------------------------------------------------------------------------
-
-describe("cardStore — worth table", () => {
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
-
-  const mockWorthCard: WorthCard = {
-    card_name: "Lightning Bolt",
-    colors: "R",
-    is_land: false,
-    in_current_cube: true,
-    geomean: 4.2,
-    games: 33,
-    wins: 20,
-    losses: 13,
-    wr: 0.606,
-    se: 0.085,
-    delta: 0.05,
-    expected: 0.003,
-    pvi: 0.021,
-    worth: 0.047,
-    prior_only: false,
-    no_data: false,
-    act_by: 17,
-  };
-
-  const mockWorthResponse = {
-    cards: [mockWorthCard],
-  };
-
-  beforeEach(() => {
-    resetStores();
-    isLocalClientMock.mockReturnValue(true);
-    fetchSpy = vi.spyOn(globalThis, "fetch");
-    fetchSpy.mockImplementation(async (url: string | URL | Request) => {
-      if (String(url).includes("/api/cards/worth")) {
-        return new Response(JSON.stringify(mockWorthResponse));
-      }
-      return new Response("", { status: 404 });
-    });
-  });
-
-  afterEach(() => {
-    fetchSpy.mockRestore();
-    isLocalClientMock.mockReturnValue(false);
-  });
-
-  it("hydration triggers the worth fetch and stores cards keyed by card_name ", async () => {
-    useCardStore
-      .getState()
-      .hydrate({ ...EMPTY_CARD_DATA, ingestionHash: "hash-v1" }, EMPTY_DRAFT_STATS);
-
-    await vi.waitFor(() => expect(useCardStore.getState().worthCards.size).toBe(1));
-
-    expect(fetchSpy).toHaveBeenCalledWith("/api/cards/worth");
-    const state = useCardStore.getState();
-    expect(state.worthCards.get("Lightning Bolt")).toEqual(mockWorthCard);
-  });
-
-  it("does not fetch when not a local client (production route 404s)", async () => {
-    isLocalClientMock.mockReturnValue(false);
-
-    await useCardStore.getState().fetchWorthTable();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(useCardStore.getState().worthCards.size).toBe(0);
-  });
-
-  it("caches by ingestionHash: repeat calls with the same hash do not refetch", async () => {
-    useCardStore.setState({
-      cardData: { ...EMPTY_CARD_DATA, ingestionHash: "hash-v1" },
-    });
-    await vi.waitFor(() => expect(useCardStore.getState().worthCards.size).toBe(1));
-    fetchSpy.mockClear();
-
-    await useCardStore.getState().fetchWorthTable();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("refetches when the ingestionHash changes", async () => {
-    useCardStore.setState({
-      cardData: { ...EMPTY_CARD_DATA, ingestionHash: "hash-v1" },
-    });
-    await vi.waitFor(() => expect(useCardStore.getState().worthCards.size).toBe(1));
-    fetchSpy.mockClear();
-
-    useCardStore.setState({
-      cardData: { ...EMPTY_CARD_DATA, ingestionHash: "hash-v2" },
-    });
-
-    await vi.waitFor(() =>
-      expect(
-        fetchSpy.mock.calls.some((c: unknown[]) => String(c[0]).includes("/api/cards/worth"))
-      ).toBe(true)
-    );
-  });
-
-  it("swallows network errors into an empty state, then retries on the next call", async () => {
-    fetchSpy.mockRejectedValue(new Error("dev server mid-compile"));
-
-    await useCardStore.getState().fetchWorthTable();
-
-    expect(useCardStore.getState().worthCards.size).toBe(0);
-
-    // The cache marker was cleared on failure, so a retry actually fetches.
-    fetchSpy.mockImplementation(async () => new Response(JSON.stringify(mockWorthResponse)));
-    await useCardStore.getState().fetchWorthTable();
-
-    expect(useCardStore.getState().worthCards.size).toBe(1);
-  });
-
-  it("treats a non-ok response as an error (empty state, no throw)", async () => {
-    fetchSpy.mockImplementation(async () => new Response("", { status: 404 }));
-
-    await useCardStore.getState().fetchWorthTable();
-
-    expect(useCardStore.getState().worthCards.size).toBe(0);
   });
 });
 

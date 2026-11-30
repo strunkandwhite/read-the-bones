@@ -33,30 +33,11 @@ function hoverCard() {
 afterEach(cleanup);
 
 describe("DeckCard hover stats", () => {
-  it("renders Worth when it is provided", () => {
-    renderDeckCard({ worth: 0.047 });
-    hoverCard();
-
-    expect(screen.getByText("Worth")).toBeTruthy();
-    expect(screen.getByText("+4.7%")).toBeTruthy();
-  });
-
-  it("omits Worth when undefined but still shows the Pick stat", () => {
+  it("shows the Pick stat", () => {
     renderDeckCard({ pickScore: 12.3 });
     hoverCard();
 
-    expect(screen.queryByText("Worth")).toBeNull();
     expect(screen.getByText("Pick")).toBeTruthy();
     expect(screen.getByText("12.3")).toBeTruthy();
-  });
-
-  it("shows the stats bar when only worth is present", () => {
-    renderDeckCard({ worth: -0.023 });
-    hoverCard();
-
-    expect(screen.getByText("Worth")).toBeTruthy();
-    expect(screen.getByText("-2.3%")).toBeTruthy();
-    expect(screen.queryByText("Pick")).toBeNull();
-    expect(screen.queryByText("GPWR")).toBeNull();
   });
 });

@@ -4,7 +4,6 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { formatSignedPercent } from "../worthFormat";
 
 interface DeckCardProps {
   cardName: string;
@@ -18,7 +17,6 @@ interface DeckCardProps {
   pickScore?: number;
   gpwr?: number;
   gpwrCi?: { lower: number; upper: number };
-  worth?: number;
 }
 
 export function DeckCard({
@@ -33,7 +31,6 @@ export function DeckCard({
   pickScore,
   gpwr,
   gpwrCi,
-  worth,
 }: DeckCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
@@ -159,7 +156,7 @@ export function DeckCard({
               className="rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-zinc-700 dark:bg-zinc-800"
               draggable={false}
             />
-            {(pickScore != null || gpwr != null || worth != null) && (
+            {(pickScore != null || gpwr != null) && (
               <div className="mt-1.5 flex max-w-[320px] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-zinc-700/60 bg-zinc-900/95 px-3 py-2 text-xs shadow-lg backdrop-blur-sm">
                 {pickScore != null && (
                   <span className="text-zinc-400">
@@ -181,14 +178,6 @@ export function DeckCard({
                         {Math.round((gpwrCi.upper - gpwrCi.lower) * 50)}%
                       </span>
                     )}
-                  </span>
-                )}
-                {worth != null && (
-                  <span className="text-zinc-400">
-                    Worth{" "}
-                    <span className="font-mono font-semibold text-zinc-100">
-                      {formatSignedPercent(worth)}
-                    </span>
                   </span>
                 )}
               </div>
