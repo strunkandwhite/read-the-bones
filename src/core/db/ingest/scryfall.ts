@@ -1,6 +1,6 @@
 import { join } from "path";
 import type { ScryCard } from "../../types";
-import { getFrontFace } from "../../cardNames";
+import { cardNameKey, getFrontFace } from "../../cardNames";
 import { loadCache } from "../../../build/scryfall";
 import { PROJECT_ROOT } from "./utils";
 import { serializeScryfallEntry } from "./serializeScryfall";
@@ -50,8 +50,7 @@ export async function backfillScryfallData(
     const cardId = row.card_id as number;
     const name = row.name as string;
 
-    // Look up in scryfall cache (try exact name and lowercase)
-    const scryfallData = scryfallCache.get(name.toLowerCase()) || scryfallCache.get(name);
+    const scryfallData = scryfallCache.get(cardNameKey(name));
 
     if (scryfallData) {
       const scryfallJson = serializeScryfallEntry(scryfallData);
