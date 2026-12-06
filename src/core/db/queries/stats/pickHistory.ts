@@ -35,7 +35,8 @@ function getDistributionBucket(pickPosition: number): number {
 
 /**
  * Get per-draft pick positions and distribution for a card.
- * Includes drafts where the card was in the pool but not picked.
+ * Includes drafts where the card was in the pool but not picked, except
+ * drafts with an opted-out seat, where "not picked" cannot be known.
  */
 export async function getPickHistory(
   client: Client,
@@ -71,6 +72,8 @@ export async function getPickHistory(
     sql: `SELECT d.draft_id, d.draft_name, d.draft_date, d.num_seats,
                  d.banned_cards,
                  pe.pick_n,
+                 EXISTS (SELECT 1 FROM privacy_opt_outs o
+                         WHERE o.draft_id = d.draft_id) AS has_opted_out_seat,
                  (SELECT COUNT(*) FROM cube_snapshot_cards cs2
                   WHERE cs2.cube_snapshot_id = d.cube_snapshot_id) AS pool_size
           FROM drafts d
@@ -104,6 +107,11 @@ export async function getPickHistory(
     }
 
     const picked = row.pick_n !== null;
+
+    // An opted-out seat's picks are not stored, so a card with no stored pick
+    // in such a draft may have been taken by that seat, not left unpicked.
+    if (!picked && row.has_opted_out_seat) continue;
+
     const poolSize = row.pool_size as number;
     const pickPosition = picked ? (row.pick_n as number) : poolSize;
 

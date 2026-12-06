@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Client } from "@libsql/client";
 import { getPickHistory } from "./pickHistory";
+import {
+  createMemDb,
+  insertCard,
+  insertCubeCard,
+  insertCubeSnapshot,
+  insertDraft,
+  insertPickEvent,
+  insertPrivacyOptOut,
+} from "../../__tests__/testDb";
 
 function createMockClient() {
   return {
@@ -237,5 +246,40 @@ describe("getPickHistory", () => {
     expect(result.pickHistory).toHaveLength(1);
     expect(result.pickHistory[0].draftId).toBe("d1");
     expect(result.timesBanned).toBe(0);
+  });
+
+  describe("drafts with an opted-out seat", () => {
+    async function seedDraftsWithOneOptedOut(): Promise<Client> {
+      const db = await createMemDb();
+      await insertCard(db, 1, "Ragavan, Nimble Pilferer");
+      await insertCubeSnapshot(db, 1);
+      await insertCubeCard(db, 1, 1);
+      await insertDraft(db, "redacted-unpicked", { date: "2026-01-01" });
+      await insertPrivacyOptOut(db, "redacted-unpicked", 4);
+      await insertDraft(db, "redacted-picked", { date: "2026-01-02" });
+      await insertPrivacyOptOut(db, "redacted-picked", 4);
+      await insertPickEvent(db, "redacted-picked", 3, 3, 1);
+      await insertDraft(db, "plain-unpicked", { date: "2026-01-03" });
+      return db;
+    }
+
+    it("leaves out a draft where the card has no stored pick, since the opted-out seat may have taken it", async () => {
+      const db = await seedDraftsWithOneOptedOut();
+
+      const result = await getPickHistory(db, "Ragavan, Nimble Pilferer");
+
+      expect(result.pickHistory.map((h) => h.draftId)).toEqual([
+        "redacted-picked",
+        "plain-unpicked",
+      ]);
+    });
+
+    it("keeps the draft out of the pick distribution too", async () => {
+      const db = await seedDraftsWithOneOptedOut();
+
+      const result = await getPickHistory(db, "Ragavan, Nimble Pilferer");
+
+      expect(result.pickDistribution.reduce((a, b) => a + b, 0)).toBe(2);
+    });
   });
 });
