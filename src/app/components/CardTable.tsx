@@ -44,7 +44,7 @@ Weighting factors:
 
 const USUAL_RANGE_EXPLANATION = `Where this card normally gets picked: the 10th to 90th percentile of the pick positions it has gone at, so about four times in five it goes inside this range. Clipped to the draft's size. "—" = too few picks to say.`;
 
-const GONE_LABELS_EXPLANATION = `"(overdue)" = the card is already past where it usually goes, so the estimate is the cube-wide rate at which overdue cards get taken. "—" = no spread to measure, the first copy is already gone, or your seat has no further turn.`;
+const GONE_LABELS_EXPLANATION = `"overdue" = the card is already past where it usually goes, so there is no useful chance to show. "—" = no spread to measure, the first copy is already gone, or your seat has no further turn.`;
 
 /**
  * What the gone column measures, for the header tooltip. `timingPick` is the

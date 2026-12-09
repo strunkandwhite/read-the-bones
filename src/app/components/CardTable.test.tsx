@@ -266,8 +266,7 @@ function expectedGoneLabel(
     overdueHazard: OVERDUE_HAZARD,
   });
   if (gone === null) return "—";
-  const percent = `${Math.round(gone.probability * 100)}%`;
-  return gone.overdue ? `${percent} (overdue)` : percent;
+  return gone.overdue ? "overdue" : `${Math.round(gone.probability * 100)}%`;
 }
 
 function rowText(cardName: string): string {
@@ -351,7 +350,6 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
       "between your pick 6 and your following turn"
     );
     expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(6, 9, 300));
-    expect(expectedGoneLabel(6, 9, 5)).not.toMatch(/^0%/);
     expect(rowText("Early Bird")).toContain(expectedGoneLabel(6, 9, 5));
   });
 
@@ -367,7 +365,6 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     // Seat 10 picks 10 and 11 at the snake turn, then next at 30.
     expect(screen.getByText(/Gone by next pick \(11\)/)).toBeTruthy();
     expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(11, 19, 300));
-    expect(expectedGoneLabel(11, 19, 5)).not.toMatch(/^0%/);
     expect(rowText("Early Bird")).toContain(expectedGoneLabel(11, 19, 5));
   });
 
@@ -442,7 +439,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     expect(screen.getByText(/Gone by next pick \(250\)/)).toBeTruthy();
     expect(rowText("Late Bloomer")).toContain(expectedGoneLabel(250, 20, 300));
     expect(rowText("Early Bird")).toContain(expectedGoneLabel(250, 20, 5));
-    expect(rowText("Early Bird")).toContain("(overdue)");
+    expect(rowText("Early Bird")).toContain("overdue");
 
     await act(async () => {
       useCardStore.setState({ timingPickOverride: null });

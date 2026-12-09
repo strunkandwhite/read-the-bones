@@ -10,6 +10,7 @@ export interface TimingContext {
 }
 
 const NO_VALUE_LABEL = "—";
+const OVERDUE_LABEL = "overdue";
 
 /** A range already clipped to the draft, or a dash for a card without one. */
 export function formatUsualRange(range: { low: number; high: number } | null): string {
@@ -19,7 +20,8 @@ export function formatUsualRange(range: { low: number; high: number } | null): s
 /**
  * The gone-by-next-pick cell. A dash when the card has no usable spread or
  * geomean, once a copy has been taken (the measure is for the first copy), or
- * when the seat has no further pick.
+ * when the seat has no further pick. An overdue card is labeled "overdue"
+ * and has no value, so it sorts after every card with a percentage.
  */
 export function goneCell(
   card: { weightedGeomean: number; pickSpread?: number },
@@ -43,9 +45,6 @@ export function goneCell(
   });
   if (gone === null) return none;
 
-  const percent = `${Math.round(gone.probability * 100)}%`;
-  return {
-    value: gone.probability,
-    label: gone.overdue ? `${percent} (overdue)` : percent,
-  };
+  if (gone.overdue) return { value: null, label: OVERDUE_LABEL };
+  return { value: gone.probability, label: `${Math.round(gone.probability * 100)}%` };
 }

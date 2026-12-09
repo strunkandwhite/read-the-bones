@@ -49,8 +49,8 @@ describe("goneCell", () => {
     expect(goneCell(card, false, null).label).toBe("—");
   });
 
-  it("labels overdue cards", () => {
-    expect(goneCell(card, false, { ...context, pick: 60 }).label).toMatch(/^\d+% \(overdue\)$/);
+  it("labels overdue cards without a percentage or a value to sort by", () => {
+    expect(goneCell(card, false, { ...context, pick: 60 })).toEqual({ value: null, label: "overdue" });
   });
 
   it("shows 0% for back-to-back picks", () => {
