@@ -38,6 +38,7 @@ import {
 import { batchInsertPicks, batchInsertMatches, buildMatchInserts, deleteDomainData } from "./batch";
 import type { PickInsert } from "./batch";
 import { CardCache } from "./card-cache";
+import { writeDraftShape } from "./incremental";
 import { computeCubeHash, loadEnv, log, logIndent } from "../ingest/utils";
 import { ensureCubeSnapshot, insertOptOuts } from "../ingest/db-helpers";
 import { filterRedactedPicks, reconcileRedactedRows } from "../ingest/redaction";
@@ -212,20 +213,10 @@ export async function syncDraft(
       }
     }
 
-    // Update draft-shape metadata derived from the parsed Draft tab. Written
-    // outside the picks-hash gate so a re-sync corrects stale values even when
-    // the picks themselves are unchanged.
-    if (parsedPicks.numDrafters > 0) {
-      await client.execute({
-        sql: "UPDATE drafts SET num_seats = ? WHERE draft_id = ?",
-        args: [parsedPicks.numDrafters, draftId],
-      });
-    }
-    if (parsedPicks.picksPerPlayer > 0) {
-      await client.execute({
-        sql: "UPDATE drafts SET picks_per_player = ? WHERE draft_id = ? AND in_app = 0",
-        args: [parsedPicks.picksPerPlayer, draftId],
-      });
+    // Written outside the picks-hash gate so a re-sync corrects stale values
+    // even when the picks themselves are unchanged.
+    if (rawData.picks) {
+      await writeDraftShape(client, draftId, parsedPicks);
     }
 
     // --- Matches domain ---
@@ -259,17 +250,6 @@ export async function syncDraft(
     // already hold redacted rows from before privacy_opt_outs knew about the
     // seat. Idempotent and cheap when there is nothing to clean up.
     await reconcileRedactedRows(client, draftId);
-
-    // Record the sheet's declared double-pick boundary. Written outside the
-    // picks-hash gate so a re-sync backfills drafts whose picks are unchanged.
-    // Only when the Draft tab was actually parsed — never clobber a stored
-    // value with the empty-parse default.
-    if (rawData.picks) {
-      await client.execute({
-        sql: "UPDATE drafts SET double_pick_after_round = ? WHERE draft_id = ?",
-        args: [parsedPicks.doublePickStartsAfterRound, draftId],
-      });
-    }
 
     // Advance the phase: playing when picks are done, complete when the full
     // round robin is also recorded. Only when the transition is legal — never

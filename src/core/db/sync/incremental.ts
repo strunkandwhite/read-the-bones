@@ -329,6 +329,39 @@ export async function setDraftPhase(
 }
 
 /**
+ * Record the draft's shape as the sheet's Draft tab declares it: seat count,
+ * picks per player and the double-pick boundary. Call only when the Draft tab
+ * was actually fetched, so an empty parse never clobbers stored values with
+ * the default NULL double-pick round.
+ *
+ * Both sync paths call this on every run, independent of the picks hash: a
+ * sheet can gain or lose a seat after the draft's first sync, and only the
+ * cron sync runs from then on.
+ */
+export async function writeDraftShape(
+  client: Client,
+  draftId: string,
+  parsedPicks: ParsedPicks
+): Promise<void> {
+  if (parsedPicks.numDrafters > 0) {
+    await client.execute({
+      sql: "UPDATE drafts SET num_seats = ? WHERE draft_id = ?",
+      args: [parsedPicks.numDrafters, draftId],
+    });
+  }
+  if (parsedPicks.picksPerPlayer > 0) {
+    await client.execute({
+      sql: "UPDATE drafts SET picks_per_player = ? WHERE draft_id = ? AND in_app = 0",
+      args: [parsedPicks.picksPerPlayer, draftId],
+    });
+  }
+  await client.execute({
+    sql: "UPDATE drafts SET double_pick_after_round = ? WHERE draft_id = ?",
+    args: [parsedPicks.doublePickStartsAfterRound, draftId],
+  });
+}
+
+/**
  * Reconcile a single active draft's picks against the sheet.
  *
  * Short-circuits on the stored picks hash, then:

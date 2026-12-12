@@ -217,3 +217,59 @@ describe("syncActiveDraft phase decisions", () => {
     expect(insertSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("syncActiveDraft draft shape", () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  function shapeWrites(client: { execute: ReturnType<typeof vi.fn> }) {
+    const argsFor = (column: string) =>
+      client.execute.mock.calls
+        .filter(([p]: any[]) => p.sql.startsWith(`UPDATE drafts SET ${column} =`))
+        .map(([p]: any[]) => p.args);
+    return {
+      numSeats: argsFor("num_seats"),
+      picksPerPlayer: argsFor("picks_per_player"),
+      doublePickAfterRound: argsFor("double_pick_after_round"),
+    };
+  }
+
+  it("records the sheet's seat count, picks per player and double-pick round", async () => {
+    // A player added to the sheet after the first CLI sync: the cron is the
+    // only sync that runs from then on, so it has to carry the new seat count.
+    mockFetch.mockResolvedValue({
+      pool: null,
+      picks: [
+        [],
+        [],
+        ["", "", "Alice", "Bob", "Carol", "↩"],
+        ["1", "→", "Lightning Bolt", "Counterspell", "Dark Ritual", "R", "U", "B"],
+        ["", "", "", "", "", "", "", "", "Double Picks After:", "25"],
+      ],
+      matches: null,
+    });
+    const client = phaseClient({ phase: "drafting" });
+
+    await syncActiveDraft(client as any, draft, "api-key");
+
+    expect(shapeWrites(client)).toEqual({
+      numSeats: [[3, "test-draft"]],
+      picksPerPlayer: [[1, "test-draft"]],
+      doublePickAfterRound: [[25, "test-draft"]],
+    });
+  });
+
+  it("writes no shape for a draft still awaiting its first CLI sync", async () => {
+    mockFetch.mockResolvedValue(sheet({}));
+    const client = makeClientWithNoDomainHashes();
+
+    await syncActiveDraft(client as any, draft, "api-key");
+
+    expect(shapeWrites(client)).toEqual({
+      numSeats: [],
+      picksPerPlayer: [],
+      doublePickAfterRound: [],
+    });
+  });
+});

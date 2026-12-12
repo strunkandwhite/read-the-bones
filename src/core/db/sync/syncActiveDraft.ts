@@ -3,9 +3,10 @@
  *
  * syncActiveDraft handles ONE active draft per invocation:
  *   1. Fetch sheet tabs from Google Sheets
- *   2. Parse picks and run incremental ingestion (inserts missing picks, no pool rebuild)
- *   3. Sync matches via hash-compare → delete + replace if changed
- *   4. Advance the phase (drafting → playing → complete) when the sheet calls for it
+ *   2. Record the draft's shape (seats, picks per player, double-pick round)
+ *   3. Parse picks and run incremental ingestion (inserts missing picks, no pool rebuild)
+ *   4. Sync matches via hash-compare → delete + replace if changed
+ *   5. Advance the phase (drafting → playing → complete) when the sheet calls for it
  *
  * This is the INCREMENTAL path. It intentionally omits pool sync, cube snapshot
  * rebuild, opt-out sync, and Scryfall backfill — those are full-domain operations
@@ -18,7 +19,7 @@
 import type { Client } from "@libsql/client";
 import { fetchDraftTabsRaw } from "../../sheets";
 import { parsePickRows, parseMatchRows } from "../../parseSheetRows";
-import { incrementalIngest, setDraftPhase } from "./incremental";
+import { incrementalIngest, setDraftPhase, writeDraftShape } from "./incremental";
 import { filterRedactedPicks, reconcileRedactedRows } from "../ingest/redaction";
 import { hashMatches, getDomainHashes, compareDomainHash, updateDomainHashes } from "./domains";
 import { batchInsertMatches, buildMatchInserts, deleteDomainData } from "./batch";
@@ -93,6 +94,8 @@ export async function syncActiveDraft(
     result.status = "awaiting_cli_sync";
     return result;
   }
+
+  await writeDraftShape(client, draft.draftId, parsedPicks);
 
   // Delete any stored rows for opted-out seats BEFORE ingesting. Order is
   // load-bearing: incrementalIngest flags divergence when the DB holds a
