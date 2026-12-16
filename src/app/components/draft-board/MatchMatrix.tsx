@@ -18,20 +18,30 @@ export interface MatchMatrixProps {
    * Store action that POSTs the match result and refreshes standings.
    * Returns an error message string on failure, or null on success.
    */
-  onReportMatch: (params: MatchReportParams) => Promise<string | null>;
+  onReportMatch?: (params: MatchReportParams) => Promise<string | null>;
   /**
    * Store action that DELETEs the match result and refreshes standings.
    * Returns an error message string on failure, or null on success.
    */
-  onDeleteMatch: (opponentSeat: number) => Promise<string | null>;
-  onMatchReported: (data: {
+  onDeleteMatch?: (opponentSeat: number) => Promise<string | null>;
+  onMatchReported?: (data: {
     mySeat: number;
     opponent: number;
     wins: number;
     losses: number;
   }) => void;
-  onMatchReverted: () => void;
+  onMatchReverted?: () => void;
+  /** Adds a W-L column after each player. */
+  standings?: Array<{ seat: number; matchWins: number; matchLosses: number }>;
+  /** Makes each player's name a button. */
+  onSeatClick?: (seat: number) => void;
+  /** Opted-out seats, whose names stay plain text: there are no picks to show. */
+  redactedSeats?: number[];
 }
+
+// Editing needs mySeat, so a grid rendered without one never calls these.
+const noopReport = async () => null;
+const noop = () => {};
 
 /** Look up the result for row vs col from the matches array. */
 function findMatch(
@@ -73,10 +83,13 @@ export function MatchMatrix({
   seatNames,
   mySeat,
   phase,
-  onReportMatch,
-  onDeleteMatch,
-  onMatchReported,
-  onMatchReverted,
+  onReportMatch = noopReport,
+  onDeleteMatch = noopReport,
+  onMatchReported = noop,
+  onMatchReverted = noop,
+  standings,
+  onSeatClick,
+  redactedSeats = [],
 }: MatchMatrixProps) {
   const [editing, setEditing] = useState<EditingState | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -209,6 +222,11 @@ export function MatchMatrix({
         <thead>
           <tr className="border-b border-zinc-700">
             <th className="px-1.5 py-1" />
+            {standings && (
+              <th className="px-1.5 py-1 text-center font-normal whitespace-nowrap text-zinc-500">
+                W-L
+              </th>
+            )}
             {seats.map((col) => (
               <th
                 key={col}
@@ -223,14 +241,34 @@ export function MatchMatrix({
         <tbody>
           {seats.map((row) => {
             const isMyRow = row === mySeat;
+            const record = standings?.find((entry) => entry.seat === row);
+            const isClickable = onSeatClick !== undefined && !redactedSeats.includes(row);
             return (
               <tr key={row} className={isMyRow ? "bg-blue-500/10" : ""}>
                 <td
                   className="overflow-hidden px-1.5 py-1 text-ellipsis whitespace-nowrap"
                   title={displayName(row)}
                 >
-                  {displayName(row)}
+                  {isClickable ? (
+                    <button
+                      type="button"
+                      onClick={() => onSeatClick(row)}
+                      className="max-w-full cursor-pointer overflow-hidden text-ellipsis text-blue-400 hover:text-blue-300 hover:underline"
+                    >
+                      {displayName(row)}
+                    </button>
+                  ) : (
+                    displayName(row)
+                  )}
                 </td>
+                {standings && (
+                  <td
+                    data-testid={`match-record-${row}`}
+                    className="px-1.5 py-1 text-center font-medium whitespace-nowrap text-zinc-200"
+                  >
+                    {record ? `${record.matchWins}-${record.matchLosses}` : "0-0"}
+                  </td>
+                )}
                 {seats.map((col) => {
                   const isDiagonal = row === col;
                   const isEditing = editing !== null && editing.row === row && editing.col === col;

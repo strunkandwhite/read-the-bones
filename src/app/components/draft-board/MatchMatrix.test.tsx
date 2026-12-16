@@ -82,4 +82,53 @@ describe("MatchMatrix", () => {
     fireEvent.click(screen.getByTestId("match-cell-1-2"));
     expect(screen.getByTestId("match-delete")).toBeTruthy();
   });
+
+  describe("read-only season grid", () => {
+    const seasonProps = {
+      matches: [
+        { seat1: 1, seat2: 2, seat1Wins: 2, seat2Wins: 1 },
+        { seat1: 1, seat2: 3, seat1Wins: 0, seat2Wins: 2 },
+      ],
+      numSeats: 3,
+      seatNames: { "1": "Alice" },
+      mySeat: null,
+      phase: "playing",
+      standings: [
+        { seat: 3, matchWins: 1, matchLosses: 0 },
+        { seat: 1, matchWins: 1, matchLosses: 1 },
+        { seat: 2, matchWins: 0, matchLosses: 1 },
+      ],
+    };
+
+    it("shows each player's record on their own row", () => {
+      render(<MatchMatrix {...seasonProps} />);
+
+      expect(screen.getByTestId("match-record-1").textContent).toBe("1-1");
+      expect(screen.getByTestId("match-record-2").textContent).toBe("0-1");
+      expect(screen.getByTestId("match-record-3").textContent).toBe("1-0");
+    });
+
+    it("has no record column in the pod view", () => {
+      render(<MatchMatrix {...defaultProps} />);
+      expect(screen.queryByTestId("match-record-1")).toBeNull();
+    });
+
+    it("reports which player was clicked", () => {
+      const onSeatClick = vi.fn();
+      render(<MatchMatrix {...seasonProps} onSeatClick={onSeatClick} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Alice" }));
+      fireEvent.click(screen.getByRole("button", { name: "Seat 2" }));
+
+      expect(onSeatClick.mock.calls).toEqual([[1], [2]]);
+    });
+
+    it("does not make an opted-out player clickable", () => {
+      render(<MatchMatrix {...seasonProps} onSeatClick={vi.fn()} redactedSeats={[2]} />);
+
+      expect(screen.getByRole("button", { name: "Alice" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Seat 2" })).toBeNull();
+      expect(screen.getByTestId("match-record-2").textContent).toBe("0-1");
+    });
+  });
 });

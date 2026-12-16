@@ -50,7 +50,10 @@ describe("goneCell", () => {
   });
 
   it("labels overdue cards without a percentage or a value to sort by", () => {
-    expect(goneCell(card, false, { ...context, pick: 60 })).toEqual({ value: null, label: "overdue" });
+    expect(goneCell(card, false, { ...context, pick: 60 })).toEqual({
+      value: null,
+      label: "overdue",
+    });
   });
 
   it("shows 0% for back-to-back picks", () => {
