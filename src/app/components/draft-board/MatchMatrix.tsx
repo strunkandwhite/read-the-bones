@@ -221,7 +221,7 @@ export function MatchMatrix({
       <table className="w-full table-fixed border-collapse text-sm text-zinc-300">
         <thead>
           <tr className="border-b border-zinc-700">
-            <th className="px-1.5 py-1" />
+            <th className="w-[4.5rem] px-1.5 py-1" />
             {standings && (
               <th className="px-1.5 py-1 text-center font-normal whitespace-nowrap text-zinc-500">
                 W-L
@@ -233,7 +233,7 @@ export function MatchMatrix({
                 className="overflow-hidden px-1.5 py-1 text-center font-normal text-ellipsis whitespace-nowrap text-zinc-500"
                 title={displayName(col)}
               >
-                {displayName(col)}
+                {seatNames[String(col)] || col}
               </th>
             ))}
           </tr>

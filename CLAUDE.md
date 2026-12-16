@@ -8,7 +8,7 @@ MTG rotisserie draft analytics tool.
 src/
   core/           # Framework-agnostic logic (parsing, stats, Scryfall)
     db/           # Turso database client, migrations
-      queries/    # Domain-based query modules (cards, decks, decklists, drafts, floatedCards, helpers, matches, partners, pickQueue, picks, playStats, pool, search, seatTokens, stats/ (incl. draftHistories, timing), winStats, winningDecks)
+      queries/    # Domain-based query modules (cards, decks, decklists, drafts, floatedCards, helpers, matches, partners, pickQueue, picks, playStats, pool, search, seasons, seatTokens, stats/ (incl. draftHistories, timing), winStats, winningDecks)
       ingest/     # Ingestion helpers (Scryfall resolution, db-helpers, redaction, utils)
       sync/       # Unified sync pipeline (incremental.ts, lock.ts, syncActiveDraft.ts, domain hashing, batch ops, card cache)
     draftPhases.ts      # Shared draft-phase predicates (isCompletedForStats, STATS_COMPLETE_PHASES)
@@ -30,7 +30,8 @@ src/
     components/   # React components
       deck-builder/ # Deck builder panel and card management
       draft-board/  # Draft board modal and related components
-    hooks/        # Custom hooks (useHoldToConfirm, useModalManagement, useScrollLock, useSharedDeckLoader, useSlowRenderTracking)
+      season/     # Season view: every pod sharing a draft date
+    hooks/        # Custom hooks (useHoldToConfirm, useModalManagement, useScrollLock, useSeason, useSeasonView, useSharedDeckLoader, useSlowRenderTracking)
     stores/       # Zustand stores (draftStore, cardStore, liveStore, selectors, hydration, wiring)
       live/       # liveStore action modules (auth, deckSave, localDeck, picking, queueFloat)
       computeMyDeckCardNames.ts  # Shared "my deck cards" union (picks + floats + queue)
@@ -137,6 +138,7 @@ The app exposes REST API routes under `/api/` for querying draft data. All route
 | `/api/drafts/[id]/standings` | Match standings | — |
 | `/api/drafts/[id]/pool` | Full draft pool | `include_draft_results`, `include_card_details`, `group_by`, `color`, `type_contains`, `name_contains` |
 | `/api/drafts/[id]/deck` | Decklist for a seat | `seat` (required) |
+| `/api/seasons/[date]` | Every pod drafted on a date, with standings and matches. `date` is `YYYY-MM-DD` or `latest`; 404 when no draft ran that day. CDN-cached for 60 seconds | — |
 | `/api/cards/search` | Scryfall-style card search | `q` (required), `draft_id`, `available_only`, `before_pick_n` |
 | `/api/cards/stats` | Card statistics | `card_name` (required), `draft_id`, `exclude_draft_id`, `draft_name`, `date_from`, `date_to`, `deck_colors` |
 | `/api/stats` | Overall draft statistics | `draft_ids` (comma-separated) |
@@ -264,13 +266,14 @@ Search is debounced (500ms) and runs locally against cached card data. Server-si
 
 - **Active draft sync:** Drafts linked to a Google Sheet (`sheetId` in metadata) are synced by a Vercel cron job calling `GET /api/sync` every minute (authenticated via `CRON_SECRET`). Each run refetches the sheet for every active draft, but per-domain hashing means an unchanged sheet writes nothing. The draft-selection query considers phases `setup`, `drafting`, and `playing`, but the cron only ever ingests `drafting` and `playing`: a draft still in `setup` has not had its first CLI sync, which is the only path that records opt-outs (it reads the gitignored `.opt-outs.json`, never deployed to the cron's environment), so `syncActiveDraft` skips it and reports `awaiting_cli_sync` rather than risk writing an opted-out seat's picks unredacted. Run `pnpm sync <draft-name>` once after `pnpm draft:create` before the cron will touch a Sheets draft. Once ingesting, the cron inserts missing picks, updates picks whose sheet cell was edited after the fact, and hash-syncs match results. Every run also rewrites the draft's shape (`num_seats`, `picks_per_player`, `double_pick_after_round`) from the Draft tab, so a player added to the sheet after the first CLI sync is picked up without one. When every pick cell is filled the draft moves `drafting → playing`; when the full round robin (n·(n−1)/2 matches) is recorded — or 60 days after the draft date — it moves `playing → complete` and leaves the sync window. `pnpm draft:admin set-phase` overrides at any time; there is no manual "Sync Now" button — use `pnpm sync <name>` from the CLI for on-demand full syncs.
 - **Banned cards:** Drafts can specify banned cards in metadata. Banned cards are visually marked in the card table and excluded from available card queries. In a live draft the server refuses a banned card as a pick, drops it from any queue a seat saves, and auto-pick passes over one already queued (a ban added mid-draft with `draft:admin add-ban` does not clear queues). Every ban check matches by `cardNameKey` via `parseBannedCardKeys`, so a double-faced card can be banned by its front-face name.
-- **Deck builder:** Per-seat deck building panel with drag-and-drop, maindeck/sideboard zones, save status indicator, and shareable deck snapshots via `/api/deck`. Live drafts persist WIP decks server-side (seat token auth); sheet drafts persist locally in the browser (localStorage, keyed by draft + seat) with an "Add to Deck Builder" button replacing Float. The maindeck splits into a creature row and a non-creature row over the same mana-value columns, with a single full-height lands column beside them; the row is stored in the column key (`nc-` prefix), so a card the user moves stays where they put it. The sideboard is not split. The maindeck header shows a local-only "Off-color cards" count.
+- **Deck builder:** Per-seat deck building panel with drag-and-drop, maindeck/sideboard zones, save status indicator, and shareable deck snapshots via `/api/deck`. Live drafts persist WIP decks server-side (seat token auth), and only for the token's own seat: any other seat is built fresh from its picks and never saved; sheet drafts persist locally in the browser (localStorage, keyed by draft + seat) with an "Add to Deck Builder" button replacing Float. The maindeck splits into a creature row and a non-creature row over the same mana-value columns, with a single full-height lands column beside them; the row is stored in the column key (`nc-` prefix), so a card the user moves stays where they put it. The sideboard is not split. The maindeck header shows a local-only "Off-color cards" count.
 - **Shared decks:** Immutable deck snapshots stored in the `decks` table (kind = 'snapshot'), accessible via short URLs.
 - **Seat selection:** View picks and deck data for individual seats within a draft.
 - **Pick timing (local-only):** The card table's "Usual range" column is the card's measured 10th–90th percentile pick positions (none under five recorded positions); "Gone by next pick (N)" is the modeled chance another seat takes the card between the selected seat's pick N and its following turn, where N is the seat's next pick or the last of a run of back-to-back picks (`timingPickForSeat` in `snakeDraft.ts`; the ranked endpoint uses the same window). The card is flagged overdue once pick N reaches its geomean. With no seat selected the window is two snake turns from the current pick; with no configured draft, ranges clip to the longest measured draft. The stats modal adds a "Played with" list. `pnpm stats:validate` tests these predictions against later sessions.
 - **Decklist win rate:** Dev-only data (disabled in production via `NODE_ENV !== "production"`) showing actual win rates in the card stats modal.
 - **Live drafts:** Run rotisserie drafts in-app with snake order, pick queues, and auto-pick cascades. Created via `pnpm draft:create-live`, managed via seat tokens for player identity. Draft board modal shows pick matrix, standings, and match reporting.
 - **Head-to-head match matrix:** Interactive grid in the draft board showing all pairwise results with inline editing and OMW%/OGW% tiebreaker columns in standings. Standings sort by match wins → OMW% → OGW% → head-to-head (two-way ties only; larger tied groups can be cyclic and keep sorted order).
+- **Season view:** Every pod sharing a draft date in one modal, opened from the pod view, Settings, or a link (`/?season=latest`, `/?season=2026-12-05`). The `season` URL parameter is its only state, so Back closes it. Desktop shows read-only match grids; phones (under 640px) show records only. Clicking a player on desktop opens the deck builder on that seat's picks through `peekSeat`, which never writes the viewer's remembered draft or seat, and closing the builder restores them. Opted-out seats show a record but are not clickable.
 - **Queue groups with per-entry modes:** Queue entries can be grouped (buttons-only, not drag) so the auto-pick cascade treats grouped cards as interchangeable alternatives. Each entry supports pause mode (stops cascade at that entry) or flow-through mode (cascade continues past it).
 - **Multi-copy queue support:** Queue entries reference cards by ID; multiple copies of the same card are tracked correctly through the cascade.
 
@@ -352,6 +355,7 @@ moves only when a new session lands.
 - `docs/superpowers/specs/2026-08-08-sparkline-per-node-tooltips-design.md` - Sparkline per-node tooltips design
 - `docs/superpowers/specs/2026-08-09-decklist-recovery-design.md` - Decklist recovery: precision-gated matching, provenance, recovered-deck import
 - `docs/superpowers/specs/2026-11-30-pick-timing-board-design.md` - Pick timing board (usual range, gone-by-next-pick, session report; retires the worth model)
+- `docs/superpowers/specs/2026-12-16-season-view-design.md` - Season view (every pod in a season, records on phones, click a player for their deck)
 
 ### Superpowers Plans
 
@@ -407,3 +411,4 @@ moves only when a new session lands.
 - `docs/superpowers/plans/2026-08-10-deep-clean-fixes.md` - Deep clean fixes (2026-08-10 audit, this plan)
 - `docs/superpowers/plans/2026-08-10-turso-read-reduction.md` - Turso read reduction implementation
 - `docs/superpowers/plans/2026-11-30-pick-timing-board.md` - Pick timing board implementation
+- `docs/superpowers/plans/2026-12-16-season-view.md` - Season view implementation

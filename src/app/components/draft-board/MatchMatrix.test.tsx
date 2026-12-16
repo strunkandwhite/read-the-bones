@@ -108,6 +108,14 @@ describe("MatchMatrix", () => {
       expect(screen.getByTestId("match-record-3").textContent).toBe("1-0");
     });
 
+    it("heads unnamed seats' columns with just the number, so they are not cut off", () => {
+      render(<MatchMatrix {...seasonProps} />);
+
+      const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+      expect(headers).toEqual(["", "W-L", "Alice", "2", "3"]);
+      expect(screen.getByRole("cell", { name: "Seat 2" })).toBeTruthy();
+    });
+
     it("has no record column in the pod view", () => {
       render(<MatchMatrix {...defaultProps} />);
       expect(screen.queryByTestId("match-record-1")).toBeNull();
