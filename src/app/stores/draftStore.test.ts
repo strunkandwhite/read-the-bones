@@ -71,6 +71,18 @@ describe("draftStore — selection state", () => {
     expect(useDraftStore.getState().selectedSeat).toBeNull();
   });
 
+  it("setViewTarget changes the draft and seat without remembering them", () => {
+    localStorage.setItem("activeDraft", "draft-1");
+    localStorage.setItem("selectedSeats", JSON.stringify({ "draft-1": 3 }));
+
+    useDraftStore.getState().setViewTarget("draft-2", 4);
+
+    expect(useDraftStore.getState().activeDraft).toBe("draft-2");
+    expect(useDraftStore.getState().selectedSeat).toBe(4);
+    expect(localStorage.getItem("activeDraft")).toBe("draft-1");
+    expect(JSON.parse(localStorage.getItem("selectedSeats")!)).toEqual({ "draft-1": 3 });
+  });
+
   it("setSelectedSeat persists to localStorage selectedSeats map", () => {
     useDraftStore.getState().setActiveDraft("draft-1");
     useDraftStore.getState().setSelectedSeat(5);

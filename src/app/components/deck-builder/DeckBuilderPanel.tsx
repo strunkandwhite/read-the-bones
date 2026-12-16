@@ -53,13 +53,14 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
   const removeFromQueue = useLiveStore((s) => s.removeFromQueue);
   const queuedCardCounts = useLiveStore((s) => s.queuedCardCounts);
   const saveStatus = useLiveStore((s) => s.deckSaveStatus);
-  const mySeat = useLiveStore((s) => s.mySeat);
   // Draft store
+  const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const seatNames = useDraftStore((s) => s.board?.seatNames);
   // Card store
   const scryfallData = useCardStore((s) => s.scryfallDataMap);
   const cardStats = useCardStore((s) => s.cardStatsMap);
 
+  const viewedSeat = selectedSeat ?? state.seat;
   const isAuthed = useIsAuthed();
   const localDeckMode = useLocalDeckMode();
   const effectiveFloatedCards = isAuthed || localDeckMode ? floatedCards : [];
@@ -222,7 +223,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
         <div className="flex items-center gap-4">
           <span className="text-sm font-semibold tracking-tight text-zinc-200">{draftName}</span>
           <span className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-400">
-            {seatNames?.[String(mySeat ?? state.seat)] || `Seat ${mySeat ?? state.seat}`}
+            {seatNames?.[String(viewedSeat)] || `Seat ${viewedSeat}`}
           </span>
         </div>
         <div className="flex items-center gap-2">

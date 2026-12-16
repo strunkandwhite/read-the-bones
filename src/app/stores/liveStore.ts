@@ -46,6 +46,8 @@ import {
   makeDebouncedSyncDeckWithPicks,
   makeShareDeck,
   makeSyncLocalDeck,
+  makeSyncDeckOwner,
+  makePeekSeat,
 } from "./live/deckSave";
 
 export type { DeckAction, MatchReportParams };
@@ -127,6 +129,8 @@ export interface LiveStoreState {
   setDeckBuilderActive: (active: boolean) => void;
   fetchDeckState: () => Promise<void>;
   enterSharedView: (draftId: string, seat: number, deckState: DeckState) => void;
+  /** Shows a draft's seat without remembering it as the viewer's selection. */
+  peekSeat: (draftId: string | null, seat: number | null) => void;
   /** Creates a shareable deck snapshot via POST /api/deck. Returns the share URL. */
   shareDeck: () => Promise<string>;
 }
@@ -226,6 +230,7 @@ export const useLiveStore = create<LiveStoreState>()(
       dispatchDeck: makeDispatchDeck(boundSet, get, getLiveStoreRef),
       setDeckBuilderActive: makeSetDeckBuilderActive(boundSet),
       enterSharedView: makeEnterSharedView(boundSet, get),
+      peekSeat: makePeekSeat(boundSet, get, getLiveStoreRef, () => syncDeckIdentity()),
       fetchDeckState: makeFetchDeckState(boundSet, get),
       shareDeck: makeShareDeck(get),
     };
@@ -448,3 +453,34 @@ useDraftStore.subscribe(
     `${state.activeDraft ?? ""}|${state.board?.isSheetDraft === true}|${state.selectedSeat ?? ""}`,
   () => syncLocalDeck()
 );
+
+// Live drafts: reload when the deck on screen belongs to a different seat than
+// the one being viewed, and never mix in the viewer's own.
+const syncDeckOwner = makeSyncDeckOwner(
+  useLiveStore.getState,
+  useLiveStore.setState as SetState,
+  getLiveStoreRef
+);
+
+useDraftStore.subscribe(
+  (state) =>
+    `${state.activeDraft ?? ""}|${state.board?.isSheetDraft ?? ""}|${state.selectedSeat ?? ""}`,
+  () => syncDeckOwner()
+);
+useLiveStore.subscribe(
+  (state) => state.mySeat,
+  () => syncDeckOwner()
+);
+
+// A deck that finishes loading after its picks arrived still needs them added.
+useLiveStore.subscribe(
+  (state) => state.deckReady,
+  (ready) => {
+    if (ready) debouncedSyncDeckWithPicks();
+  }
+);
+
+function syncDeckIdentity(): void {
+  syncLocalDeck();
+  syncDeckOwner();
+}

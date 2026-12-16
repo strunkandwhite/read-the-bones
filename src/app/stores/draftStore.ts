@@ -139,6 +139,11 @@ interface DraftState {
   setSelectedDrafts: (drafts: Set<string>) => void;
   setActiveDraft: (draft: string | null) => void;
   setSelectedSeat: (seat: number | null) => void;
+  /**
+   * Show a draft and seat without remembering them as the viewer's own choice:
+   * a reload returns to whatever setActiveDraft/setSelectedSeat last stored.
+   */
+  setViewTarget: (draftId: string | null, seat: number | null) => void;
   setHideTaken: (hide: boolean) => void;
   hydrate: (props: { completedDraftIds: string[]; initialDraftId?: string }) => void;
 
@@ -628,6 +633,8 @@ export const useDraftStore = create<DraftState>()(
       }
       localStorage.setItem("selectedSeats", JSON.stringify(seatsMap));
     },
+
+    setViewTarget: (draftId, seat) => set({ activeDraft: draftId, selectedSeat: seat }),
 
     setHideTaken: (hide) => {
       set({ hideTaken: hide });

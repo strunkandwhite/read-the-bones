@@ -24,6 +24,8 @@
  *       7. queue             → debouncedSyncDeckWithPicks()
  *       8. mySeat            → debouncedSyncDeckWithPicks() (identity fix)
  *       9. activeDraft/board.isSheetDraft/selectedSeat → syncLocalDeck() (local deck mode load)
+ *      10. activeDraft/board.isSheetDraft/selectedSeat, mySeat → syncDeckOwner() (live-draft seat switch)
+ *      11. deckReady         → debouncedSyncDeckWithPicks() once a deck has loaded
  *
  *   - liveStore.ts registrations:
  *       registerSeatTokenProvider — lets draftStore attach X-Seat-Token to /live polls

@@ -4255,3 +4255,229 @@ describe("liveStore — deck row migration", () => {
     expect(useLiveStore.getState().deckState.zones.deck["nc-mv-2"]).toEqual(["Counterspell"]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Viewing a seat that isn't yours: the deck builder must neither show nor
+// save the viewer's own deck.
+// ---------------------------------------------------------------------------
+describe("liveStore — viewing another seat's deck", () => {
+  const OWN_SEAT = 3;
+  const liveBoard = (): BoardData => ({ ...makeSheetBoard(), isSheetDraft: false });
+
+  let deckStateGets: number;
+  let deckStatePuts: DeckState[];
+  let holdDeckStateGet: Promise<void> | null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    resetStores();
+    vi.useFakeTimers();
+    deckStateGets = 0;
+    deckStatePuts = [];
+    holdDeckStateGet = null;
+
+    const ownDeck = createEmptyDeckState("live-1", OWN_SEAT);
+    ownDeck.basicLands.Island = 8;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/deck-state")) {
+        if (init?.method === "PUT") {
+          deckStatePuts.push(JSON.parse(init.body as string) as DeckState);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        deckStateGets++;
+        if (holdDeckStateGet) await holdDeckStateGet;
+        return new Response(JSON.stringify(ownDeck), { status: 200 });
+      }
+      if (url.endsWith("/me")) {
+        return new Response(
+          JSON.stringify({ seat: OWN_SEAT, autoPick: false, displayName: null }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 500 });
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function signInAndView(seat: number) {
+    localStorage.setItem("seatToken:live-1", "tok-3");
+    useDraftStore.setState({ activeDraft: "live-1", selectedSeat: seat });
+    useDraftStore.setState({ board: liveBoard() });
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  function setIslands(count: number) {
+    useLiveStore.getState().dispatchDeck({
+      type: "SET_BASICS",
+      basics: { Plains: 0, Island: count, Swamp: 0, Mountain: 0, Forest: 0 },
+      scryfallData: new Map(),
+    });
+  }
+
+  it("loads your own deck when your own seat is selected", async () => {
+    await signInAndView(OWN_SEAT);
+
+    expect(useLiveStore.getState().deckState.seat).toBe(OWN_SEAT);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(8);
+  });
+
+  it("starts another seat from an empty deck, not your saved one", async () => {
+    await signInAndView(4);
+
+    const { deckState, deckReady } = useLiveStore.getState();
+    expect(deckReady).toBe(true);
+    expect(deckState.draftId).toBe("live-1");
+    expect(deckState.seat).toBe(4);
+    expect(deckState.basicLands.Island).toBe(0);
+  });
+
+  it("does not request your deck when switching to another seat", async () => {
+    await signInAndView(OWN_SEAT);
+    const getsBefore = deckStateGets;
+
+    useDraftStore.getState().setSelectedSeat(4);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(useLiveStore.getState().deckState.seat).toBe(4);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
+    expect(deckStateGets).toBe(getsBefore);
+  });
+
+  it("never saves edits made while viewing another seat", async () => {
+    await signInAndView(OWN_SEAT);
+    useDraftStore.getState().setSelectedSeat(4);
+    await vi.advanceTimersByTimeAsync(0);
+
+    setIslands(5);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(5);
+    expect(deckStatePuts).toHaveLength(0);
+  });
+
+  it("discards your own deck if it arrives after you switched to another seat", async () => {
+    let release = () => {};
+    holdDeckStateGet = new Promise((resolve) => {
+      release = resolve;
+    });
+    await signInAndView(OWN_SEAT);
+    useDraftStore.getState().setSelectedSeat(4);
+    await vi.advanceTimersByTimeAsync(0);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(useLiveStore.getState().deckState.seat).toBe(4);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
+  });
+
+  it("saves your unsaved edit to your own seat when you switch away", async () => {
+    await signInAndView(OWN_SEAT);
+    setIslands(6);
+
+    useDraftStore.getState().setSelectedSeat(4);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(deckStatePuts).toHaveLength(1);
+    expect(deckStatePuts[0].seat).toBe(OWN_SEAT);
+    expect(deckStatePuts[0].basicLands.Island).toBe(6);
+  });
+
+  it("reloads your deck when you return to your own seat", async () => {
+    await signInAndView(OWN_SEAT);
+    useDraftStore.getState().setSelectedSeat(4);
+    await vi.advanceTimersByTimeAsync(0);
+
+    useDraftStore.getState().setSelectedSeat(OWN_SEAT);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(useLiveStore.getState().deckState.seat).toBe(OWN_SEAT);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(8);
+  });
+
+  it("gives a spectator a separate deck for each seat", async () => {
+    useDraftStore.setState({ activeDraft: "live-1", selectedSeat: 1 });
+    useDraftStore.setState({ board: liveBoard() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useLiveStore.getState().deckState.seat).toBe(1);
+    setIslands(7);
+
+    useDraftStore.getState().setSelectedSeat(2);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(useLiveStore.getState().deckState.draftId).toBe("live-1");
+    expect(useLiveStore.getState().deckState.seat).toBe(2);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
+  });
+
+  it("fills the other seat's deck from its picks", async () => {
+    await signInAndView(OWN_SEAT);
+    useLiveStore.getState().setDeckBuilderActive(true);
+    useDraftStore.getState().setSelectedSeat(4);
+    useCardStore.setState({ seatCardList: ["Counterspell"] });
+    await vi.advanceTimersByTimeAsync(100);
+
+    const deck = Object.values(useLiveStore.getState().deckState.zones.deck).flat();
+    expect(deck).toEqual(["Counterspell"]);
+    expect(deckStatePuts).toHaveLength(0);
+  });
+});
+
+describe("liveStore — peekSeat", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetStores();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("leaves a shared deck behind without saving it over your local deck for that seat", async () => {
+    const localDeck = createEmptyDeckState("sheet-1", 3);
+    localDeck.basicLands.Island = 4;
+    localStorage.setItem("localDeckState:sheet-1:3", JSON.stringify(localDeck));
+
+    const sharedDeck = createEmptyDeckState("sheet-1", 3);
+    sharedDeck.basicLands.Island = 9;
+    useLiveStore.getState().enterSharedView("sheet-1", 3, sharedDeck);
+    useDraftStore.setState({ board: makeSheetBoard() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(9);
+
+    useLiveStore.getState().peekSeat("sheet-1", 3);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(useLiveStore.getState().viewingSharedDeck).toBe(false);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(4);
+    const stored = JSON.parse(localStorage.getItem("localDeckState:sheet-1:3")!) as DeckState;
+    expect(stored.basicLands.Island).toBe(4);
+  });
+
+  it("saves a pending local edit before moving to another draft", async () => {
+    useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3 });
+    useDraftStore.setState({ board: makeSheetBoard() });
+    await vi.advanceTimersByTimeAsync(0);
+    useLiveStore.getState().dispatchDeck({
+      type: "SET_BASICS",
+      basics: { Plains: 0, Island: 6, Swamp: 0, Mountain: 0, Forest: 0 },
+      scryfallData: new Map(),
+    });
+
+    useLiveStore.getState().peekSeat("sheet-2", 5);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const stored = JSON.parse(localStorage.getItem("localDeckState:sheet-1:3")!) as DeckState;
+    expect(stored.basicLands.Island).toBe(6);
+    expect(useDraftStore.getState().activeDraft).toBe("sheet-2");
+    expect(useDraftStore.getState().selectedSeat).toBe(5);
+  });
+});

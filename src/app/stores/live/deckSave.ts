@@ -1,7 +1,7 @@
 /**
  * Deck save action module: dispatchDeck, save machine (debounce/dirty/inFlight/pending/
  * justHydrated flags), fetchDeckState, flushDeckSave, syncDeckWithPicks,
- * setDeckBuilderActive, enterSharedView.
+ * setDeckBuilderActive, enterSharedView, peekSeat, syncDeckOwner.
  *
  * All module-scoped mutable flags are encapsulated here.
  */
@@ -70,6 +70,28 @@ export function resetDeckSaveState(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Whose deck is on screen
+// ---------------------------------------------------------------------------
+
+/**
+ * True when the deck builder shows a live-draft seat the viewer does not own.
+ * Such a deck is built from the seat's picks alone and is never saved: the
+ * server stores one deck per token, so loading or saving here would read or
+ * overwrite the viewer's own.
+ *
+ * False while ownership is undecided (the token's seat or the board has not
+ * arrived). Claiming an unidentified draft early would let a sheet draft's
+ * empty deck be saved over its stored local one.
+ */
+function isViewingUnownedSeat(get: GetState): boolean {
+  const { seatToken, mySeat } = get();
+  const { selectedSeat, board } = useDraftStore.getState();
+  if (selectedSeat === null) return false;
+  if (seatToken) return mySeat !== null && mySeat !== selectedSeat;
+  return board?.isSheetDraft === false;
+}
+
+// ---------------------------------------------------------------------------
 // flushDeckSave — the actual HTTP PUT
 // ---------------------------------------------------------------------------
 
@@ -77,7 +99,7 @@ async function flushDeckSave(
   scheduledForDraft: string,
   getLiveStore: () => { getState: GetState; setState: SetState }
 ): Promise<void> {
-  const { seatToken, deckState } = getLiveStore().getState();
+  const { seatToken, mySeat, deckState } = getLiveStore().getState();
   const activeDraft = useDraftStore.getState().activeDraft;
   if (activeDraft !== scheduledForDraft) return;
   if (!activeDraft || !deckDirty || deckInFlight) return;
@@ -95,6 +117,13 @@ async function flushDeckSave(
         getLiveStore().setState({ deckSaveStatus: "idle" });
       }
     }, DECK_SAVE_STATUS_RESET_MS);
+    return;
+  }
+
+  // The token can only save its own seat. The deck's own identity decides, not
+  // the current selection, so a pending edit still saves after a seat switch.
+  if (mySeat !== null && deckState.seat !== mySeat) {
+    deckDirty = false;
     return;
   }
 
@@ -151,6 +180,17 @@ function scheduleDeckSave(getLiveStore: () => { getState: GetState; setState: Se
     deckSaveTimer = null;
     void flushDeckSave(draftIdAtSchedule, getLiveStore);
   }, DECK_SAVE_DEBOUNCE_MS);
+}
+
+/** Save a debounced edit now, before the deck it belongs to is replaced. */
+function flushPendingDeckSave(
+  getLiveStore: () => { getState: GetState; setState: SetState }
+): void {
+  const { activeDraft } = useDraftStore.getState();
+  if (!deckSaveTimer || !activeDraft) return;
+  clearTimeout(deckSaveTimer);
+  deckSaveTimer = null;
+  void flushDeckSave(activeDraft, getLiveStore);
 }
 
 // ---------------------------------------------------------------------------
@@ -306,18 +346,33 @@ export function makeFetchDeckState(set: SetState, get: GetState) {
     const activeDraft = useDraftStore.getState().activeDraft;
     if (!activeDraft) return;
 
-    if (seatToken) {
+    // The request was for the viewer's own deck, so it no longer applies once
+    // they have moved to another draft or seat.
+    const isSuperseded = () =>
+      useDraftStore.getState().activeDraft !== activeDraft || isViewingUnownedSeat(get);
+
+    if (isViewingUnownedSeat(get)) {
+      const snapshot = createEmptyDeckState(
+        activeDraft,
+        useDraftStore.getState().selectedSeat ?? 0
+      );
+      get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot });
+    } else if (seatToken) {
       try {
         const res = await fetch(`/api/drafts/${activeDraft}/deck-state`, {
           headers: { "X-Seat-Token": seatToken },
         });
+        if (isSuperseded()) return;
         if (res.ok) {
           const snapshot = await res.json();
-          const mySeat = get().mySeat ?? useDraftStore.getState().selectedSeat;
+          if (isSuperseded()) return;
           const identifiedSnapshot = {
             ...snapshot,
             draftId: activeDraft,
-            seat: mySeat ?? snapshot.seat,
+            // The server only stores a deck under its token's seat, so its own
+            // seat is right even before mySeat resolves. The selected seat may
+            // be someone else's.
+            seat: get().mySeat ?? snapshot.seat,
           };
           get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot: identifiedSnapshot });
         } else {
@@ -326,6 +381,7 @@ export function makeFetchDeckState(set: SetState, get: GetState) {
           get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot: emptyDeck });
         }
       } catch {
+        if (isSuperseded()) return;
         // Network error — stay with empty state
       }
     } else if (getLocalDeckMode()) {
@@ -369,16 +425,79 @@ export function makeSyncLocalDeck(
     const key = `${activeDraft}:${selectedSeat}`;
     if (key === loadedLocalKey) return;
 
-    // Flush any pending debounced save before switching — the save key derives
-    // from deckState's own identity, so it lands on the seat being left.
-    if (deckSaveTimer) {
-      clearTimeout(deckSaveTimer);
-      deckSaveTimer = null;
-      void flushDeckSave(activeDraft, getLiveStore);
-    }
+    // The save key derives from deckState's own identity, so a pending edit
+    // lands on the seat being left.
+    flushPendingDeckSave(getLiveStore);
 
     loadedLocalKey = key;
     void get().fetchFloatedCards();
     void get().fetchDeckState();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// makeSyncDeckOwner — live-draft counterpart of makeSyncLocalDeck
+// ---------------------------------------------------------------------------
+
+/**
+ * Reloads the deck whenever the one in the store belongs to a different seat
+ * than the one being viewed. The seat selection, the token's seat and the
+ * board arrive separately, so the first load can precede knowing whose seat
+ * is on screen.
+ */
+export function makeSyncDeckOwner(
+  get: GetState,
+  set: SetState,
+  getLiveStore: () => { getState: GetState; setState: SetState }
+) {
+  return (): void => {
+    const { viewingSharedDeck, mySeat, deckState, deckReady } = get();
+    const { activeDraft, selectedSeat } = useDraftStore.getState();
+    if (viewingSharedDeck || getLocalDeckMode() || !activeDraft || selectedSeat === null) return;
+
+    const isLoaded = deckState.draftId === activeDraft && deckState.seat === selectedSeat;
+    if (isLoaded) return;
+
+    const viewingUnownedSeat = isViewingUnownedSeat(get);
+    const returningToOwnSeat = deckReady && mySeat !== null && mySeat === selectedSeat;
+    if (!viewingUnownedSeat && !returningToOwnSeat) return;
+
+    flushPendingDeckSave(getLiveStore);
+    if (returningToOwnSeat) set({ deckReady: false });
+    void get().fetchDeckState();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// makePeekSeat — temporarily show any draft's seat
+// ---------------------------------------------------------------------------
+
+/**
+ * Show a draft's seat without remembering it as the viewer's selection. Call
+ * again with the previous draft and seat to go back.
+ */
+export function makePeekSeat(
+  set: SetState,
+  get: GetState,
+  getLiveStore: () => { getState: GetState; setState: SetState },
+  syncDeckIdentity: () => void
+) {
+  return (draftId: string | null, seat: number | null): void => {
+    if (get().viewingSharedDeck) {
+      // A shared snapshot carries a real draft and seat, so left in place it
+      // would be saved as the viewer's own arrangement of that seat.
+      resetDeckSaveState();
+      set({
+        viewingSharedDeck: false,
+        deckState: createEmptyDeckState("", 0),
+        deckReady: false,
+      });
+    } else {
+      flushPendingDeckSave(getLiveStore);
+    }
+
+    useDraftStore.getState().setViewTarget(draftId, seat);
+    // Selecting the pair already on screen fires no subscription.
+    syncDeckIdentity();
   };
 }
