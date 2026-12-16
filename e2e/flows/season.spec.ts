@@ -76,6 +76,8 @@ test.describe("Season view", () => {
     // Carol's picks, and none of Alice's
     await expect(page.getByAltText("Mana Crypt").first()).toBeVisible({ timeout: 10000 });
     await expect(page.getByAltText("Brainstorm")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Clear Deck" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add Basic Lands" })).toHaveCount(0);
 
     await page.keyboard.press("Escape");
     await expect(deckBuilderHeading(page)).toHaveCount(0);
@@ -87,6 +89,7 @@ test.describe("Season view", () => {
     // Back on Alice's own seat, with nothing remembered or saved from the visit.
     await page.getByLabel("Deck Builder").click();
     await expect(deckBuilderHeading(page)).toHaveText("Alice");
+    await expect(page.getByRole("button", { name: "Clear Deck" })).toBeVisible();
     const remembered = await page.evaluate(() => [
       localStorage.getItem("activeDraft"),
       localStorage.getItem("selectedSeats"),

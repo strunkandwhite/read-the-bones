@@ -11,6 +11,20 @@ const PICKS = [
   { name: "Bolt", seat: 3 },
   { name: "Ponder", seat: 4 },
 ];
+/** Priced away from the 0-1 column, where a card with unknown details is put. */
+const PONDER = {
+  cardName: "Ponder",
+  scryfall: {
+    name: "Ponder",
+    imageUri: "",
+    manaCost: "{4}{U}",
+    manaValue: 5,
+    typeLine: "Sorcery",
+    colors: ["U"],
+    colorIdentity: ["U"],
+    oracleText: "",
+  },
+};
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
@@ -111,7 +125,8 @@ describe("deck load ordering", () => {
       if (url.startsWith("/api/cards?")) {
         await delay(latency.cards);
         return json({
-          cards: [],
+          // Only this pod's cube has the card, as with any older draft.
+          cards: url.includes("activeDraft=d1") ? [PONDER] : [],
           takenCards: PICKS,
           cubeCopies: {},
           draftIds: [],
@@ -185,13 +200,11 @@ describe("deck load ordering", () => {
   });
 
   function setIslands(live: { getState: () => { dispatchDeck: (a: never) => void } }, n: number) {
-    live
-      .getState()
-      .dispatchDeck({
-        type: "SET_BASICS",
-        basics: { Plains: 0, Island: n, Swamp: 0, Mountain: 0, Forest: 0 },
-        scryfallData: new Map(),
-      } as never);
+    live.getState().dispatchDeck({
+      type: "SET_BASICS",
+      basics: { Plains: 0, Island: n, Swamp: 0, Mountain: 0, Forest: 0 },
+      scryfallData: new Map(),
+    } as never);
   }
   async function settledOnOwnSeat() {
     latency = { ...latency, cards: 10 };
@@ -278,16 +291,17 @@ describe("deck load ordering", () => {
       live.getState().peekSeat("d1", 4);
       everShown.clear();
       live.getState().setDeckBuilderActive(true);
+      const { getIsDeckLoading } = await import("./selectors");
       let wasLoadedButEmpty = false;
       for (let elapsed = 0; elapsed < 4000; elapsed += 5) {
         await vi.advanceTimersByTimeAsync(5);
-        const { deckState, deckReady } = live.getState();
-        const isLoaded = deckReady && deckState.seat === 4 && draft.getState().board !== null;
-        if (isLoaded && names(deckState, "deck").length === 0) wasLoadedButEmpty = true;
+        const isEmpty = names(live.getState().deckState, "deck").length === 0;
+        if (!getIsDeckLoading() && isEmpty) wasLoadedButEmpty = true;
       }
 
       expect([...everShown]).toEqual(["Ponder"]);
       expect(wasLoadedButEmpty).toBe(false);
+      expect(live.getState().deckState.zones.deck["nc-mv-5"]).toEqual(["Ponder"]);
       expect(emptiedAfterShowing).toBe(false);
     }
   );
@@ -328,8 +342,42 @@ describe("deck load ordering", () => {
     live.getState().setDeckBuilderActive(true);
     await vi.advanceTimersByTimeAsync(4000);
     expect(live.getState().deckReady).toBe(true);
+    expect(shown(live)).toEqual(["Bolt", "Counterspell"]);
+
+    live.getState().leavePeek("d1", 3);
+    live.getState().setDeckBuilderActive(true);
+    await vi.advanceTimersByTimeAsync(4000);
     expect(shown(live)).toEqual(["Bolt"]);
+    expect(names(live.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
+    expect(puts).toEqual([]);
   });
+
+  it.each([true, false])(
+    "a peek shows the picks as drafted and leaves the saved arrangement alone (sheet=%s)",
+    async (isSheet) => {
+      sheet = isSheet;
+      const arrangement = JSON.stringify(savedDeck("d1"));
+      if (isSheet) localStorage.setItem("localDeckState:d1:3", arrangement);
+      else localStorage.setItem("seatToken:d1", "tok");
+      const { live } = await loadPage(3);
+      await vi.advanceTimersByTimeAsync(3000);
+      live.getState().setDeckBuilderActive(false);
+
+      live.getState().peekSeat("d1", 3);
+      live.getState().setDeckBuilderActive(true);
+      expect(shown(live)).toEqual(["Bolt", "Counterspell"]);
+      setIslands(live, 7);
+      await vi.advanceTimersByTimeAsync(3000);
+      live.getState().setDeckBuilderActive(false);
+
+      live.getState().leavePeek("d1", 3);
+      live.getState().setDeckBuilderActive(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(names(live.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
+      expect(live.getState().deckState.basicLands.Island).toBe(8);
+      expect(puts).toEqual([]);
+    }
+  );
 
   it("a slow /live for the pod just left does not replace the open pod's deck", async () => {
     sheet = true;
@@ -345,7 +393,7 @@ describe("deck load ordering", () => {
     await vi.advanceTimersByTimeAsync(2000);
     latency.other = 800;
     draft.getState().setViewTarget(null, null);
-    live.getState().peekSeat("other", 1); // builder closed: back on the viewer's pod
+    live.getState().leavePeek("other", 1); // builder closed: back on the viewer's pod
     await vi.advanceTimersByTimeAsync(300);
     live.getState().peekSeat("d1", 3); // next player clicked
     live.getState().setDeckBuilderActive(true);

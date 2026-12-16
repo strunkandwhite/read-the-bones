@@ -55,6 +55,8 @@ interface DeckZoneProps {
   queuedCardNames: string[];
   onRemoveFloat?: (cardName: string) => void;
   onToggleQueue?: (cardName: string) => void;
+  /** Cards cannot be dragged. */
+  readOnly?: boolean;
 }
 
 export function DeckZone({
@@ -66,6 +68,7 @@ export function DeckZone({
   queuedCardNames,
   onRemoveFloat,
   onToggleQueue,
+  readOnly = false,
 }: DeckZoneProps) {
   // Only the maindeck is split into rows, and only over the mana-value columns;
   // its lands column stands beside them, and the sideboard is one plain grid.
@@ -215,6 +218,7 @@ export function DeckZone({
       onRemoveFloat={onRemoveFloat}
       onToggleQueue={onToggleQueue}
       fillHeight={fillHeight}
+      readOnly={readOnly}
     />
   );
 

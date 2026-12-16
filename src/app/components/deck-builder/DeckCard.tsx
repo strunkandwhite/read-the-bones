@@ -65,7 +65,9 @@ export function DeckCard({
       {...listeners}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={() => setShowImage(false)}
-      className={`group/card relative cursor-grab overflow-hidden rounded active:cursor-grabbing ${
+      className={`group/card relative overflow-hidden rounded ${
+        attributes["aria-disabled"] ? "cursor-default" : "cursor-grab active:cursor-grabbing"
+      } ${
         isFloated
           ? "border border-dashed border-zinc-500/70"
           : isQueued

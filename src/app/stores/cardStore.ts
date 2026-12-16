@@ -437,6 +437,7 @@ export const useCardStore = create<CardStoreState>()(
 
       if (selectedDrafts.size === 0) {
         set((s) => ({
+          isLoading: false,
           cardData: {
             ...s.cardData,
             cards: [],
@@ -507,12 +508,14 @@ export const useCardStore = create<CardStoreState>()(
         console.error("Failed to fetch card data:", error);
         set({ lastFetchFailed: true });
       } finally {
-        set({ isLoading: false });
         fetchInFlight = false;
         // If a trigger arrived while this fetch was in flight, run it now.
+        // isLoading stays true throughout: the data wanted has yet to arrive.
         if (pendingFetch) {
           pendingFetch = false;
           useCardStore.getState().fetchCardData();
+        } else {
+          set({ isLoading: false });
         }
       }
     },
@@ -710,6 +713,15 @@ useCardStore.subscribe(
   (state) => state.cardData.ingestionHash,
   () => void useCardStore.getState().fetchWinStats()
 );
+
+/**
+ * True while a fetch is still running that may bring details (cost, type) for
+ * some of these cards. An older draft's cube holds cards the current one lacks.
+ */
+export function isAwaitingCardDetails(cardNames: string[]): boolean {
+  const { isLoading, scryfallDataMap } = useCardStore.getState();
+  return isLoading && cardNames.some((name) => !scryfallDataMap.has(name));
+}
 
 // ---------------------------------------------------------------------------
 // Cross-store subscriptions: refetch when draftStore changes

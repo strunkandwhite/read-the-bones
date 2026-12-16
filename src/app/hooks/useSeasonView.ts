@@ -54,7 +54,7 @@ interface UseSeatPeekProps {
 }
 
 /**
- * Open any seat's deck in the deck builder, and put the viewer back on their
+ * Open any seat's deck read-only in the deck builder, and put the viewer back on their
  * own draft and seat once the builder closes.
  */
 export function useSeatPeek({
@@ -67,7 +67,7 @@ export function useSeatPeek({
     if (deckBuilderModalOpen || !returnTo.current) return;
     const { draftId, seat } = returnTo.current;
     returnTo.current = null;
-    useLiveStore.getState().peekSeat(draftId, seat);
+    useLiveStore.getState().leavePeek(draftId, seat);
   }, [deckBuilderModalOpen]);
 
   return useCallback(

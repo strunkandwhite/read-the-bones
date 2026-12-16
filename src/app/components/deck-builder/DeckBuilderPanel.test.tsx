@@ -31,6 +31,7 @@ describe("DeckBuilderPanel", () => {
   afterEach(() => {
     cleanup();
     useDraftStore.setState({ activeDraft: null, selectedSeat: null });
+    useLiveStore.setState({ isPeekingSeat: false });
     vi.restoreAllMocks();
   });
 
@@ -43,6 +44,27 @@ describe("DeckBuilderPanel", () => {
     expect(screen.queryByText("Loading picks...")).toBeNull();
     expect(useLiveStore.getState().deckState.seat).toBe(4);
   });
+
+  it.each([
+    { isPeekingSeat: false, editable: true },
+    { isPeekingSeat: true, editable: false },
+  ])(
+    "can be edited unless the seat is only being peeked at (%o)",
+    ({ isPeekingSeat, editable }) => {
+      useDraftStore.setState({ board });
+      const deckState = createEmptyDeckState("draft-1", 4);
+      deckState.zones.deck["mv-2"] = ["Counterspell"];
+      useLiveStore.setState({ isPeekingSeat, deckState, deckReady: true });
+      render(<DeckBuilderPanel draftName="Fatal Push" onClose={() => {}} />);
+
+      expect(screen.queryAllByRole("button", { name: "Add Basic Lands" })).toHaveLength(+editable);
+      expect(screen.queryAllByRole("button", { name: "Clear Deck" })).toHaveLength(+editable);
+      const card = screen.getByText("Counterspell").parentElement!;
+      expect(card.getAttribute("aria-disabled")).toBe(String(!editable));
+      expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Share Deck" })).toBeTruthy();
+    }
+  );
 
   it("shows a shared deck without waiting for the draft's picks", () => {
     useLiveStore.setState({

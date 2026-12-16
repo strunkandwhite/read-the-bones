@@ -18,13 +18,13 @@
  *       1. activeDraft       → reset/init all per-draft live state (token, queue, float, deck)
  *       2. nextSeat          → recomputePicking() (auto-pick trigger)
  *       3. seatCardList      → debouncedSyncDeckWithPicks()
- *       4. scryfallDataMap   → debouncedSyncDeckWithPicks() (row migration needs card data)
- *       5. deckBuilderActive → debouncedSyncDeckWithPicks() on activation
+ *       4. scryfallDataMap, isLoading → syncDeckWithPicks() (filing cards needs card data)
+ *       5. deckBuilderActive → syncDeckWithPicks() on activation
  *       6. floatedCards      → debouncedSyncDeckWithPicks()
  *       7. queue             → debouncedSyncDeckWithPicks()
  *       8. mySeat            → debouncedSyncDeckWithPicks() (identity fix)
  *       9. activeDraft/board.isSheetDraft/selectedSeat → syncLocalDeck() (local deck mode load)
- *      10. activeDraft/board.isSheetDraft/selectedSeat, mySeat → syncDeckOwner() (live-draft seat switch)
+ *      10. activeDraft/board.isSheetDraft/selectedSeat, mySeat → syncDeckOwner() (live-draft seat switch), then syncDeckWithPicks()
  *      11. deckReady/deckState identity → syncDeckWithPicks() once a deck has loaded
  *
  *   - liveStore.ts registrations:

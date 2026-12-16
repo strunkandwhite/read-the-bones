@@ -68,6 +68,7 @@ function resetStores() {
     deckSaveStatus: "idle",
     deckBuilderActive: false,
     viewingSharedDeck: false,
+    isPeekingSeat: false,
   });
   useCardStore.setState({ seatCardNames: undefined, takenCardNamesSet: undefined });
 }
@@ -4159,6 +4160,7 @@ describe("liveStore — deck row migration", () => {
       },
     });
     useCardStore.setState({ seatCardList: ["Counterspell"], scryfallDataMap: scryfallData });
+    dispatched.length = 0; // opening the builder syncs too
 
     makeSyncDeckWithPicks(useLiveStore.getState)();
 
@@ -4260,6 +4262,8 @@ describe("liveStore — deck row migration", () => {
     vi.useFakeTimers();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
+    // Picks land first, while card data is still loading: nothing to classify.
+    useCardStore.setState({ seatCardList: ["Counterspell"] });
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
@@ -4267,9 +4271,6 @@ describe("liveStore — deck row migration", () => {
       mySeat: 1,
       deckState: deckStateWithCounterspell("mv-2"),
     });
-
-    // Picks land first, while card data is still loading: nothing to classify.
-    useCardStore.setState({ seatCardList: ["Counterspell"] });
     await vi.advanceTimersByTimeAsync(100);
     expect(useLiveStore.getState().deckState.zones.deck["mv-2"]).toEqual(["Counterspell"]);
 
@@ -4479,8 +4480,12 @@ describe("liveStore — peekSeat", () => {
 
     useLiveStore.getState().peekSeat("sheet-1", 3);
     await vi.advanceTimersByTimeAsync(2000);
-
     expect(useLiveStore.getState().viewingSharedDeck).toBe(false);
+    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
+
+    useLiveStore.getState().leavePeek("sheet-1", 3);
+    await vi.advanceTimersByTimeAsync(2000);
+
     expect(useLiveStore.getState().deckState.basicLands.Island).toBe(4);
     const stored = JSON.parse(localStorage.getItem("localDeckState:sheet-1:3")!) as DeckState;
     expect(stored.basicLands.Island).toBe(4);

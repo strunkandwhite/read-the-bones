@@ -64,8 +64,10 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
   const isDeckLoading = useIsDeckLoading();
   const isAuthed = useIsAuthed();
   const localDeckMode = useLocalDeckMode();
-  const effectiveFloatedCards = isAuthed || localDeckMode ? floatedCards : [];
-  const effectiveQueuedCardNames = isAuthed
+  const isReadOnly = useLiveStore((s) => s.isPeekingSeat);
+  const canQueue = isAuthed && !isReadOnly;
+  const effectiveFloatedCards = canQueue || (localDeckMode && !isReadOnly) ? floatedCards : [];
+  const effectiveQueuedCardNames = canQueue
     ? queue.flatMap((e) => e.cards.map((c) => c.cardName))
     : [];
 
@@ -251,18 +253,22 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
               Saved
             </span>
           )}
-          <button
-            onClick={() => setShowBasicLands(true)}
-            className="cursor-pointer rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-          >
-            Add Basic Lands
-          </button>
-          <button
-            onClick={handleClearDeck}
-            className="cursor-pointer rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
-          >
-            Clear Deck
-          </button>
+          {!isReadOnly && (
+            <>
+              <button
+                onClick={() => setShowBasicLands(true)}
+                className="cursor-pointer rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+              >
+                Add Basic Lands
+              </button>
+              <button
+                onClick={handleClearDeck}
+                className="cursor-pointer rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+              >
+                Clear Deck
+              </button>
+            </>
+          )}
           <button
             onClick={handleExportText}
             className="cursor-pointer rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
@@ -312,7 +318,8 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
                 floatedCards={effectiveFloatedCards}
                 queuedCardNames={effectiveQueuedCardNames}
                 onRemoveFloat={handleRemoveFloat}
-                onToggleQueue={isAuthed ? handleToggleQueue : undefined}
+                onToggleQueue={canQueue ? handleToggleQueue : undefined}
+                readOnly={isReadOnly}
               />
               <div className="border-t border-zinc-700/30" />
               <DeckZone
@@ -323,7 +330,8 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
                 floatedCards={effectiveFloatedCards}
                 queuedCardNames={effectiveQueuedCardNames}
                 onRemoveFloat={handleRemoveFloat}
-                onToggleQueue={isAuthed ? handleToggleQueue : undefined}
+                onToggleQueue={canQueue ? handleToggleQueue : undefined}
+                readOnly={isReadOnly}
               />
             </>
           )}

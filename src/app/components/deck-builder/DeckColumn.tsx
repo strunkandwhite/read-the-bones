@@ -21,6 +21,8 @@ interface DeckColumnProps {
    *  instead of hugging its contents. Used by the maindeck lands column, which
    *  stands beside two rows of mana-value columns. */
   fillHeight?: boolean;
+  /** Cards cannot be dragged. */
+  readOnly?: boolean;
 }
 
 export function DeckColumn({
@@ -35,6 +37,7 @@ export function DeckColumn({
   onRemoveFloat,
   onToggleQueue,
   fillHeight = false,
+  readOnly = false,
 }: DeckColumnProps) {
   const droppableId = `${zone}:${columnKey}`;
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
@@ -57,7 +60,11 @@ export function DeckColumn({
             : "bg-zinc-800/40 ring-1 ring-zinc-800/60"
         }`}
       >
-        <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+        <SortableContext
+          items={sortableIds}
+          strategy={verticalListSortingStrategy}
+          disabled={readOnly}
+        >
           {cardNames.map((name, idx) => {
             const scryfall = scryfallData.get(name);
             const imageUri = scryfall?.imageUri ?? BASIC_LAND_IMAGES[name];

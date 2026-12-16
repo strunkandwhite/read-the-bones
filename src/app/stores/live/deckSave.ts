@@ -1,12 +1,12 @@
 /**
  * Deck save action module: dispatchDeck, save machine (debounce/dirty/inFlight/pending/
  * justHydrated flags), fetchDeckState, flushDeckSave, syncDeckWithPicks,
- * setDeckBuilderActive, enterSharedView, peekSeat, syncDeckOwner.
+ * setDeckBuilderActive, enterSharedView, peekSeat, leavePeek, syncDeckOwner.
  *
  * All module-scoped mutable flags are encapsulated here.
  */
 import { useDraftStore } from "../draftStore";
-import { useCardStore } from "../cardStore";
+import { isAwaitingCardDetails, useCardStore } from "../cardStore";
 import { computeMyDeckCardNames } from "../computeMyDeckCardNames";
 import { getLocalDeckMode, loadLocalDeckState, saveLocalDeckState } from "./localDeck";
 import { deckReducer, createEmptyDeckState } from "@/core/deckBuilder";
@@ -241,6 +241,7 @@ export function makeSyncDeckWithPicks(get: GetState) {
       floatedCards,
       queue,
       viewingSharedDeck,
+      isPeekingSeat,
       deckState,
     } = get();
     const { scryfallDataMap, seatCardList } = useCardStore.getState();
@@ -260,14 +261,17 @@ export function makeSyncDeckWithPicks(get: GetState) {
     const isDeckOnScreen = deckState.draftId === activeDraft && deckState.seat === selectedSeat;
     if (!board || !isDeckOnScreen) return;
 
-    const isAuthed = mySeat !== null && mySeat === selectedSeat;
+    const isAuthed = !isPeekingSeat && mySeat !== null && mySeat === selectedSeat;
     const canonicalCards = computeMyDeckCardNames({
       picks: seatCardList ?? [],
       isAuthed,
-      localDeckMode: getLocalDeckMode(),
+      localDeckMode: !isPeekingSeat && getLocalDeckMode(),
       floatedCards,
       queue,
     });
+
+    // A card with unknown details is filed under 0-1 mana and stays there.
+    if (isAwaitingCardDetails(canonicalCards)) return;
 
     dispatchDeck({
       type: "REBUILD",
@@ -317,7 +321,7 @@ export function makeDispatchDeck(
     if (next === prev) return;
     set({ deckState: next });
 
-    if (get().viewingSharedDeck) return;
+    if (get().viewingSharedDeck || get().isPeekingSeat) return;
 
     if (justHydrated) {
       justHydrated = false;
@@ -395,13 +399,15 @@ export function makeFetchDeckState(set: SetState, get: GetState) {
         snapshot: createEmptyDeckState(activeDraft, seat),
       });
 
-    if (isViewingUnownedSeat(get)) {
+    if (get().isPeekingSeat || isViewingUnownedSeat(get)) {
       showEmptyDeck(selectedSeat ?? 0);
     } else if (seatToken) {
       // The request was for the viewer's own deck, so it no longer applies once
       // they have moved to another draft or seat.
       const isSuperseded = () =>
-        useDraftStore.getState().activeDraft !== activeDraft || isViewingUnownedSeat(get);
+        useDraftStore.getState().activeDraft !== activeDraft ||
+        get().isPeekingSeat ||
+        isViewingUnownedSeat(get);
 
       const unsettledSave = unsettledSaves.get(activeDraft);
       if (unsettledSave) await unsettledSave;
@@ -470,7 +476,7 @@ export function makeSyncLocalDeck(
   getLiveStore: () => { getState: GetState; setState: SetState }
 ) {
   return (): void => {
-    if (get().viewingSharedDeck) return;
+    if (get().viewingSharedDeck || get().isPeekingSeat) return;
     const { activeDraft, selectedSeat } = useDraftStore.getState();
     if (!getLocalDeckMode() || !activeDraft || selectedSeat === null) {
       loadedLocalKey = null;
@@ -505,9 +511,10 @@ export function makeSyncDeckOwner(
   getLiveStore: () => { getState: GetState; setState: SetState }
 ) {
   return (): void => {
-    const { viewingSharedDeck, mySeat, deckState, deckReady } = get();
+    const { viewingSharedDeck, isPeekingSeat, mySeat, deckState, deckReady } = get();
     const { activeDraft, selectedSeat } = useDraftStore.getState();
-    if (viewingSharedDeck || getLocalDeckMode() || !activeDraft || selectedSeat === null) return;
+    if (viewingSharedDeck || isPeekingSeat || getLocalDeckMode()) return;
+    if (!activeDraft || selectedSeat === null) return;
 
     const isLoaded = deckState.draftId === activeDraft && deckState.seat === selectedSeat;
     if (isLoaded) return;
@@ -523,40 +530,48 @@ export function makeSyncDeckOwner(
 }
 
 // ---------------------------------------------------------------------------
-// makePeekSeat — temporarily show any draft's seat
+// makeSeatPeek — temporarily show any draft's seat
 // ---------------------------------------------------------------------------
 
+interface SeatPeekActions {
+  peekSeat: (draftId: string, seat: number) => void;
+  leavePeek: (draftId: string | null, seat: number | null) => void;
+}
+
 /**
- * Show a draft's seat without remembering it as the viewer's selection. Call
- * again with the previous draft and seat to go back.
+ * Peeking shows a draft's seat exactly as drafted: built from its picks, never
+ * loaded from or saved to an arrangement, and not remembered as the viewer's
+ * selection. Leaving goes back to the given draft and seat as normal.
  */
-export function makePeekSeat(
+export function makeSeatPeek(
   set: SetState,
   get: GetState,
   getLiveStore: () => { getState: GetState; setState: SetState },
   syncDeckIdentity: () => void
-) {
-  return (draftId: string | null, seat: number | null): void => {
-    const leavingSharedView = get().viewingSharedDeck;
-    if (leavingSharedView) {
-      // A shared snapshot carries a real draft and seat, so left in place it
-      // would be saved as the viewer's own arrangement of that seat.
-      resetDeckSaveState();
-      set({
-        viewingSharedDeck: false,
-        deckState: createEmptyDeckState("", 0),
-        deckReady: false,
-      });
-    } else {
-      flushPendingDeckSave(getLiveStore);
-    }
+): SeatPeekActions {
+  const showSeat = (draftId: string | null, seat: number | null, isPeekingSeat: boolean): void => {
+    // A shared snapshot carries a real draft and seat, so saving it here would
+    // store it as the viewer's own arrangement of that seat.
+    if (!get().viewingSharedDeck) flushPendingDeckSave(getLiveStore);
 
-    const draftChanged = useDraftStore.getState().activeDraft !== draftId;
+    // Start from a blank deck even when the seat is already on screen: the same
+    // seat looks different peeked at than it does arranged by the viewer.
+    resetDeckSaveState();
+    set({
+      isPeekingSeat,
+      viewingSharedDeck: false,
+      deckState: createEmptyDeckState("", 0),
+      deckReady: false,
+    });
+
     useDraftStore.getState().setViewTarget(draftId, seat);
     // Selecting the pair already on screen fires no subscription.
     syncDeckIdentity();
-    // Still not loaded: this is the viewer's own in-app seat, whose deck only
-    // loads on a draft switch and was never requested in shared view.
-    if (leavingSharedView && !draftChanged && !get().deckReady) void get().fetchDeckState();
+    if (!get().deckReady) void get().fetchDeckState();
+  };
+
+  return {
+    peekSeat: (draftId, seat) => showSeat(draftId, seat, true),
+    leavePeek: (draftId, seat) => showSeat(draftId, seat, false),
   };
 }

@@ -47,7 +47,7 @@ import {
   makeShareDeck,
   makeSyncLocalDeck,
   makeSyncDeckOwner,
-  makePeekSeat,
+  makeSeatPeek,
 } from "./live/deckSave";
 
 export type { DeckAction, MatchReportParams };
@@ -97,6 +97,8 @@ export interface LiveStoreState {
   deckSaveStatus: "idle" | "saving" | "saved";
   deckBuilderActive: boolean;
   viewingSharedDeck: boolean;
+  /** True while looking at a seat from the season view: read-only, as drafted. */
+  isPeekingSeat: boolean;
 
   // Actions
   hydrateToken: (draftId: string) => void;
@@ -129,8 +131,10 @@ export interface LiveStoreState {
   setDeckBuilderActive: (active: boolean) => void;
   fetchDeckState: () => Promise<void>;
   enterSharedView: (draftId: string, seat: number, deckState: DeckState) => void;
-  /** Shows a draft's seat without remembering it as the viewer's selection. */
-  peekSeat: (draftId: string | null, seat: number | null) => void;
+  /** Shows a seat as drafted, without remembering it as the viewer's selection. */
+  peekSeat: (draftId: string, seat: number) => void;
+  /** Ends a peek, going back to the viewer's own draft and seat. */
+  leavePeek: (draftId: string | null, seat: number | null) => void;
   /** Creates a shareable deck snapshot via POST /api/deck. Returns the share URL. */
   shareDeck: () => Promise<string>;
 }
@@ -199,6 +203,7 @@ export const useLiveStore = create<LiveStoreState>()(
       deckSaveStatus: "idle",
       deckBuilderActive: false,
       viewingSharedDeck: false,
+      isPeekingSeat: false,
 
       // Auth actions
       hydrateToken: makeHydrateToken(boundSet),
@@ -230,7 +235,7 @@ export const useLiveStore = create<LiveStoreState>()(
       dispatchDeck: makeDispatchDeck(boundSet, get, getLiveStoreRef),
       setDeckBuilderActive: makeSetDeckBuilderActive(boundSet),
       enterSharedView: makeEnterSharedView(boundSet, get),
-      peekSeat: makePeekSeat(boundSet, get, getLiveStoreRef, () => syncDeckIdentity()),
+      ...makeSeatPeek(boundSet, get, getLiveStoreRef, () => syncDeckIdentity()),
       fetchDeckState: makeFetchDeckState(boundSet, get),
       shareDeck: makeShareDeck(get),
     };
@@ -413,15 +418,25 @@ useCardStore.subscribe(
 // migration has to wait for the map.
 useCardStore.subscribe(
   (state) => state.scryfallDataMap,
-  () => debouncedSyncDeckWithPicks()
+  () => syncDeckWithPicks()
 );
 
-// Rebuild deck when deck builder is activated
+// Picks held back for card details are added once the fetch ends, even if it
+// failed or had nothing new.
+useCardStore.subscribe(
+  (state) => state.isLoading,
+  (isLoading) => {
+    if (!isLoading) syncDeckWithPicks();
+  }
+);
+
+// Rebuild deck when deck builder is activated. Not debounced: the builder is
+// already on screen.
 useLiveStore.subscribe(
   (state) => state.deckBuilderActive,
   (active) => {
     if (active) {
-      debouncedSyncDeckWithPicks();
+      syncDeckWithPicks();
     }
   }
 );
@@ -465,7 +480,12 @@ const syncDeckOwner = makeSyncDeckOwner(
 useDraftStore.subscribe(
   (state) =>
     `${state.activeDraft ?? ""}|${state.board?.isSheetDraft ?? ""}|${state.selectedSeat ?? ""}`,
-  () => syncDeckOwner()
+  () => {
+    syncDeckOwner();
+    // A peeked seat's deck is in place before its board is, so the board
+    // arriving is what makes it ready to fill.
+    syncDeckWithPicks();
+  }
 );
 useLiveStore.subscribe(
   (state) => state.mySeat,
