@@ -5,6 +5,7 @@ import type { BoardData, LiveDraftStatus } from "@/app/stores/draftStore";
 import { useDraftStore } from "@/app/stores/draftStore";
 import { useLiveStore } from "@/app/stores/liveStore";
 import { MatchMatrix } from "./MatchMatrix";
+import { StandingsTable } from "./StandingsTable";
 
 interface StandingsSectionProps {
   board: BoardData;
@@ -74,7 +75,7 @@ export function StandingsSection({
 
   // Playing/complete: show standings
   return (
-    <StandingsTable
+    <StandingsAndResults
       board={board}
       status={status}
       mySeat={mySeat}
@@ -83,7 +84,7 @@ export function StandingsSection({
   );
 }
 
-function StandingsTable({
+function StandingsAndResults({
   board,
   status,
   mySeat,
@@ -166,48 +167,7 @@ function StandingsTable({
             )}
           </h3>
           {standings.length > 0 ? (
-            <table className="w-full table-fixed border-collapse text-sm text-zinc-300">
-              <thead>
-                <tr className="border-b border-zinc-700">
-                  <th className="px-1.5 py-1 text-left font-normal whitespace-nowrap text-zinc-500">
-                    Player
-                  </th>
-                  <th className="px-1.5 py-1 text-center font-normal whitespace-nowrap text-zinc-500">
-                    Match W-L
-                  </th>
-                  <th className="px-1.5 py-1 text-center font-normal whitespace-nowrap text-zinc-500">
-                    Game W-L
-                  </th>
-                  <th className="px-1.5 py-1 text-center font-normal whitespace-nowrap text-zinc-500">
-                    OMW%
-                  </th>
-                  <th className="px-1.5 py-1 text-center font-normal whitespace-nowrap text-zinc-500">
-                    OGW%
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {standings.map((row) => (
-                  <tr key={row.seat} className={row.seat === mySeat ? "bg-blue-500/10" : ""}>
-                    <td className="px-1.5 py-1 whitespace-nowrap">
-                      {board.seatNames[String(row.seat)] || `Seat ${row.seat}`}
-                    </td>
-                    <td className="px-1.5 py-1 text-center whitespace-nowrap">
-                      {row.matchWins}-{row.matchLosses}
-                    </td>
-                    <td className="px-1.5 py-1 text-center whitespace-nowrap">
-                      {row.gameWins}-{row.gameLosses}
-                    </td>
-                    <td className="px-1.5 py-1 text-center whitespace-nowrap text-zinc-400">
-                      {row.omwPct !== null ? (row.omwPct * 100).toFixed(1) + "%" : "—"}
-                    </td>
-                    <td className="px-1.5 py-1 text-center whitespace-nowrap text-zinc-400">
-                      {row.ogwPct !== null ? (row.ogwPct * 100).toFixed(1) + "%" : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <StandingsTable standings={standings} seatNames={board.seatNames} mySeat={mySeat} />
           ) : (
             <p className="text-xs text-zinc-500">No match results yet.</p>
           )}

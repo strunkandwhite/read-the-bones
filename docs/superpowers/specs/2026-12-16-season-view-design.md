@@ -62,8 +62,9 @@ order, with a W-L column after the player.
     Seat 1    5-2     X      2-1     0-2
     Seat 2    3-4    1-2      X      2-0
 
-**Phone (under 640px):** records only, in standings order (the pod view's existing
-tiebreakers). No grid, and players are not tappable.
+**Phone (under 640px):** the standings table (match and game records, OMW%, OGW%),
+in standings order and without player links. First built as records only; Jack
+asked for the full table after trying it.
 
     Fatal Push          37 of 45 played
      Seat 4    7-1
@@ -110,7 +111,7 @@ the seat being viewed, not the viewer's.
   deck-state guard (another seat never loads or saves with the viewer's token).
 - Component: grid with W-L column, opted-out seat not clickable, unstarted pod.
 - E2E: open by link; desktop click opens the builder and closing restores the
-  previous pod and seat; a phone viewport shows records and no grid.
+  previous pod and seat; a phone viewport shows standings and no grid.
 
 ## Left to the builder
 

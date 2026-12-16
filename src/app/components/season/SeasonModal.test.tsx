@@ -20,7 +20,15 @@ function makePod(overrides: Partial<SeasonPod>): SeasonPod {
 }
 
 function record(seat: number, matchWins: number, matchLosses: number) {
-  return { seat, matchWins, matchLosses, gameWins: 0, gameLosses: 0, omwPct: null, ogwPct: null };
+  return {
+    seat,
+    matchWins,
+    matchLosses,
+    gameWins: matchWins * 2,
+    gameLosses: matchLosses * 2 + 1,
+    omwPct: matchWins > 0 ? 1 / 3 : null,
+    ogwPct: matchWins > 0 ? 0.4567 : null,
+  };
 }
 
 const playingPod = makePod({
@@ -82,13 +90,19 @@ describe("SeasonModal", () => {
     expect(within(etali).queryByTestId("match-matrix")).toBeNull();
   });
 
-  it("lists records in standings order", async () => {
+  it("lists full standings in order", async () => {
     serveSeason([playingPod]);
     render(<SeasonModal {...props} />);
 
-    const records = await screen.findByTestId("season-records");
-    const rows = within(records).getAllByRole("listitem");
-    expect(rows.map((row) => row.textContent)).toEqual(["Seat 32-0", "Seat 10-1", "Seat 20-1"]);
+    const standings = await screen.findByTestId("season-standings");
+    const [header, ...rows] = within(standings).getAllByRole("row");
+    const cellTexts = (row: HTMLElement) => [...row.children].map((cell) => cell.textContent);
+    expect(cellTexts(header)).toEqual(["Player", "Match W-L", "Game W-L", "OMW%", "OGW%"]);
+    expect(rows.map(cellTexts)).toEqual([
+      ["Seat 3", "2-0", "4-1", "33.3%", "45.7%"],
+      ["Seat 1", "0-1", "0-3", "—", "—"],
+      ["Seat 2", "0-1", "0-3", "—", "—"],
+    ]);
   });
 
   it("identifies the pod and seat of a clicked player", async () => {

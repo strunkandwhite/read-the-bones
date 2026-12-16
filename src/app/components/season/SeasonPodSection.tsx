@@ -1,5 +1,6 @@
 import type { SeasonPod } from "@/core/db/queries/seasons";
 import { MatchMatrix } from "../draft-board/MatchMatrix";
+import { StandingsTable } from "../draft-board/StandingsTable";
 
 interface SeasonPodSectionProps {
   pod: SeasonPod;
@@ -14,7 +15,7 @@ function notPlayingYetLabel(pod: SeasonPod): string | null {
   return null;
 }
 
-/** One pod's results: the full grid on desktop, records alone on a phone. */
+/** One pod's results: the full grid on desktop, a standings table on a phone. */
 export function SeasonPodSection({ pod, onSeatClick }: SeasonPodSectionProps) {
   const notPlayingYet = notPlayingYetLabel(pod);
 
@@ -40,19 +41,9 @@ export function SeasonPodSection({ pod, onSeatClick }: SeasonPodSectionProps) {
               redactedSeats={pod.redactedSeats}
             />
           </div>
-          <ol data-testid="season-records" className="text-sm text-zinc-300 sm:hidden">
-            {pod.standings.map((entry) => (
-              <li
-                key={entry.seat}
-                className="flex justify-between border-b border-zinc-800/60 px-1.5 py-1"
-              >
-                <span>{pod.seatNames[String(entry.seat)] ?? `Seat ${entry.seat}`}</span>
-                <span className="tabular-nums">
-                  {entry.matchWins}-{entry.matchLosses}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <div data-testid="season-standings" className="sm:hidden">
+            <StandingsTable standings={pod.standings} seatNames={pod.seatNames} mySeat={null} />
+          </div>
         </>
       )}
     </section>

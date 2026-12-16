@@ -86,13 +86,21 @@ test.describe("Mobile priority flow", () => {
 });
 
 test.describe("Season view on a phone", () => {
-  test("shows records without the grid or player links", async ({ page }) => {
+  test("shows full standings without the grid or player links", async ({ page }) => {
     await createMockContext(page, "browse");
     await page.goto("/?season=latest");
 
     const gammaPod = page.getByRole("region", { name: "Gamma Pod" });
-    await expect(gammaPod.getByTestId("season-records")).toBeVisible();
-    await expect(gammaPod.getByRole("listitem").first()).toHaveText(/Alice\s*2-0/);
+    const standings = gammaPod.getByTestId("season-standings");
+    await expect(standings.getByRole("row").nth(1).getByRole("cell")).toHaveText([
+      "Alice",
+      "2-0",
+      "4-1",
+      "33.0%",
+      "33.0%",
+    ]);
+    const fits = await standings.evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
     await expect(gammaPod.getByTestId("match-matrix")).toBeHidden();
     await expect(gammaPod.getByRole("button")).toHaveCount(0);
   });

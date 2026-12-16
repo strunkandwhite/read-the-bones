@@ -273,7 +273,7 @@ Search is debounced (500ms) and runs locally against cached card data. Server-si
 - **Decklist win rate:** Dev-only data (disabled in production via `NODE_ENV !== "production"`) showing actual win rates in the card stats modal.
 - **Live drafts:** Run rotisserie drafts in-app with snake order, pick queues, and auto-pick cascades. Created via `pnpm draft:create-live`, managed via seat tokens for player identity. Draft board modal shows pick matrix, standings, and match reporting.
 - **Head-to-head match matrix:** Interactive grid in the draft board showing all pairwise results with inline editing and OMW%/OGW% tiebreaker columns in standings. Standings sort by match wins → OMW% → OGW% → head-to-head (two-way ties only; larger tied groups can be cyclic and keep sorted order).
-- **Season view:** Every pod sharing a draft date in one modal, opened from the pod view, Settings, or a link (`/?season=latest`, `/?season=2026-12-05`). The `season` URL parameter is its only state, so Back closes it. Desktop shows read-only match grids; phones (under 640px) show records only. Clicking a player on desktop opens the deck builder on that seat's picks through `peekSeat`, which never writes the viewer's remembered draft or seat, and closing the builder restores them. Opted-out seats show a record but are not clickable.
+- **Season view:** Every pod sharing a draft date in one modal, opened from the pod view, Settings, or a link (`/?season=latest`, `/?season=2026-12-05`). The `season` URL parameter is its only state, so Back closes it. Desktop shows read-only match grids; phones (under 640px) show the standings table instead (match and game records, OMW%, OGW%). Clicking a player on desktop opens the deck builder on that seat's picks through `peekSeat`, which never writes the viewer's remembered draft or seat, and closing the builder restores them. Because a click can switch drafts, the deck, board, cards and seat identity arrive in any order: `syncDeckWithPicks` only fills a deck once the board is loaded and the deck's own `draftId`/`seat` match the selection, and `deckLoadOrdering.test.ts` covers the orderings. Opted-out seats show a record but are not clickable.
 - **Queue groups with per-entry modes:** Queue entries can be grouped (buttons-only, not drag) so the auto-pick cascade treats grouped cards as interchangeable alternatives. Each entry supports pause mode (stops cascade at that entry) or flow-through mode (cascade continues past it).
 - **Multi-copy queue support:** Queue entries reference cards by ID; multiple copies of the same card are tracked correctly through the cascade.
 
@@ -355,7 +355,7 @@ moves only when a new session lands.
 - `docs/superpowers/specs/2026-08-08-sparkline-per-node-tooltips-design.md` - Sparkline per-node tooltips design
 - `docs/superpowers/specs/2026-08-09-decklist-recovery-design.md` - Decklist recovery: precision-gated matching, provenance, recovered-deck import
 - `docs/superpowers/specs/2026-11-30-pick-timing-board-design.md` - Pick timing board (usual range, gone-by-next-pick, session report; retires the worth model)
-- `docs/superpowers/specs/2026-12-16-season-view-design.md` - Season view (every pod in a season, records on phones, click a player for their deck)
+- `docs/superpowers/specs/2026-12-16-season-view-design.md` - Season view (every pod in a season, standings on phones, click a player for their deck)
 
 ### Superpowers Plans
 
