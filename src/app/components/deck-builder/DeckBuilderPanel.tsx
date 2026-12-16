@@ -222,7 +222,10 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
       <div className="flex items-center justify-between border-b border-zinc-800/60 bg-zinc-900/80 px-5 py-3">
         <div className="flex items-center gap-4">
           <span className="text-sm font-semibold tracking-tight text-zinc-200">{draftName}</span>
-          <span className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-400">
+          <span
+            data-testid="deck-builder-seat"
+            className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-400"
+          >
             {seatNames?.[String(viewedSeat)] || `Seat ${viewedSeat}`}
           </span>
         </div>

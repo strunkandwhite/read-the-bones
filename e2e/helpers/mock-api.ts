@@ -8,6 +8,7 @@ import liveQueueFixture from "../fixtures/live-queue.json" with { type: "json" }
 import liveFloatsFixture from "../fixtures/live-floats.json" with { type: "json" };
 import liveAvailableFixture from "../fixtures/live-available.json" with { type: "json" };
 import deckStateFixture from "../fixtures/deck-state.json" with { type: "json" };
+import seasonFixture from "../fixtures/season.json" with { type: "json" };
 import sharedDeckFixture from "../fixtures/shared-deck.json" with { type: "json" };
 
 export type Scenario =
@@ -245,6 +246,15 @@ export async function createMockContext(
     }
     return route.fulfill({ status: 404 });
   });
+
+  // Season route
+  await page.route("**/api/seasons/*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(seasonFixture),
+    }),
+  );
 
   // Standings route
   await page.route("**/api/drafts/*/standings*", (route) =>

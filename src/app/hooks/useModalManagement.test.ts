@@ -14,7 +14,7 @@ describe("useModalManagement", () => {
 
   it("initializes with all modals closed", () => {
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     expect(useLiveStore.getState().deckBuilderActive).toBe(false);
@@ -26,18 +26,42 @@ describe("useModalManagement", () => {
     localStorage.setItem("deckBuilderOpen", "true");
 
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     expect(useLiveStore.getState().deckBuilderActive).toBe(true);
     expect(result.current.deckBuilderModalOpen).toBe(true);
   });
 
+  it("does not restore the deck builder over an open season view", () => {
+    localStorage.setItem("deckBuilderOpen", "true");
+
+    const { result } = renderHook(() =>
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: true })
+    );
+
+    expect(result.current.deckBuilderModalOpen).toBe(false);
+    expect(useLiveStore.getState().deckBuilderActive).toBe(false);
+  });
+
+  it("does not remember a deck builder opened from the season view", () => {
+    const { result } = renderHook(() =>
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: true })
+    );
+
+    act(() => {
+      result.current.setDeckBuilderModalOpen(true);
+    });
+
+    expect(result.current.deckBuilderModalOpen).toBe(true);
+    expect(localStorage.getItem("deckBuilderOpen")).not.toBe("true");
+  });
+
   it("does not restore if no active draft", () => {
     localStorage.setItem("deckBuilderOpen", "true");
 
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: null, selectedSeat: null })
+      useModalManagement({ activeDraft: null, selectedSeat: null, seasonOpen: false })
     );
 
     expect(useLiveStore.getState().deckBuilderActive).toBe(false);
@@ -49,7 +73,11 @@ describe("useModalManagement", () => {
 
     // Simulate pre-hydration: no draft or seat yet
     const { result, rerender } = renderHook((props) => useModalManagement(props), {
-      initialProps: { activeDraft: null as string | null, selectedSeat: null as number | null },
+      initialProps: {
+        activeDraft: null as string | null,
+        selectedSeat: null as number | null,
+        seasonOpen: false,
+      },
     });
 
     // Pre-hydration: modal must stay closed
@@ -58,7 +86,7 @@ describe("useModalManagement", () => {
 
     // Simulate store hydration populating activeDraft and selectedSeat
     act(() => {
-      rerender({ activeDraft: "draft-1", selectedSeat: 1 });
+      rerender({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false });
     });
 
     // Post-hydration: restore fires and opens the builder
@@ -70,7 +98,11 @@ describe("useModalManagement", () => {
     localStorage.setItem("deckBuilderOpen", "true");
 
     const { result, rerender } = renderHook((props) => useModalManagement(props), {
-      initialProps: { activeDraft: "draft-1" as string | null, selectedSeat: 1 as number | null },
+      initialProps: {
+        activeDraft: "draft-1" as string | null,
+        selectedSeat: 1 as number | null,
+        seasonOpen: false,
+      },
     });
 
     // Initial restore fires on mount (activeDraft/selectedSeat provided from the start)
@@ -85,14 +117,14 @@ describe("useModalManagement", () => {
     expect(localStorage.getItem("deckBuilderOpen")).toBe("false");
 
     // A re-render with same activeDraft/selectedSeat must NOT re-open the builder
-    rerender({ activeDraft: "draft-1", selectedSeat: 1 });
+    rerender({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false });
 
     expect(result.current.deckBuilderModalOpen).toBe(false);
   });
 
   it("persists modal open state to localStorage", () => {
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     act(() => {
@@ -110,7 +142,11 @@ describe("useModalManagement", () => {
 
   it("closes modals when draft is deselected", () => {
     const { result, rerender } = renderHook((props) => useModalManagement(props), {
-      initialProps: { activeDraft: "draft-1" as string | null, selectedSeat: 1 as number | null },
+      initialProps: {
+        activeDraft: "draft-1" as string | null,
+        selectedSeat: 1 as number | null,
+        seasonOpen: false,
+      },
     });
 
     act(() => {
@@ -120,7 +156,7 @@ describe("useModalManagement", () => {
 
     expect(useLiveStore.getState().deckBuilderActive).toBe(true);
 
-    rerender({ activeDraft: null, selectedSeat: null });
+    rerender({ activeDraft: null, selectedSeat: null, seasonOpen: false });
 
     expect(useLiveStore.getState().deckBuilderActive).toBe(false);
     expect(result.current.deckBuilderModalOpen).toBe(false);
@@ -128,7 +164,7 @@ describe("useModalManagement", () => {
 
   it("closes deck builder modal on Escape key", () => {
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     act(() => {
@@ -146,7 +182,7 @@ describe("useModalManagement", () => {
     // deckBuilderActive gates the poll→rebuild loop; leaving it true after close
     // causes unnecessary syncDeckWithPicks churn on every poll.
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     // Open the modal, setting deckBuilderActive=true
@@ -166,7 +202,7 @@ describe("useModalManagement", () => {
 
   it("deactivates deckBuilderActive when modal is closed via Escape key", () => {
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     act(() => {
@@ -185,7 +221,7 @@ describe("useModalManagement", () => {
 
   it("closes draft board modal on Escape key", () => {
     const { result } = renderHook(() =>
-      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1 })
+      useModalManagement({ activeDraft: "draft-1", selectedSeat: 1, seasonOpen: false })
     );
 
     act(() => {

@@ -84,3 +84,16 @@ test.describe("Mobile priority flow", () => {
     await pick.click({ trial: true });
   });
 });
+
+test.describe("Season view on a phone", () => {
+  test("shows records without the grid or player links", async ({ page }) => {
+    await createMockContext(page, "browse");
+    await page.goto("/?season=latest");
+
+    const gammaPod = page.getByRole("region", { name: "Gamma Pod" });
+    await expect(gammaPod.getByTestId("season-records")).toBeVisible();
+    await expect(gammaPod.getByRole("listitem").first()).toHaveText(/Alice\s*2-0/);
+    await expect(gammaPod.getByTestId("match-matrix")).toBeHidden();
+    await expect(gammaPod.getByRole("button")).toHaveCount(0);
+  });
+});

@@ -17,6 +17,7 @@ interface DraftBoardModalProps {
   draftName?: string;
   isOpen: boolean;
   onClose: () => void;
+  onOpenSeason: () => void;
 }
 
 const PHASE_BADGE_COLORS: Record<string, { bg: string; text: string }> = {
@@ -25,7 +26,13 @@ const PHASE_BADGE_COLORS: Record<string, { bg: string; text: string }> = {
   complete: { bg: "bg-green-900", text: "text-green-300" },
 };
 
-export function DraftBoardModal({ draftId, draftName, isOpen, onClose }: DraftBoardModalProps) {
+export function DraftBoardModal({
+  draftId,
+  draftName,
+  isOpen,
+  onClose,
+  onOpenSeason,
+}: DraftBoardModalProps) {
   // Draft store
   const board = useDraftStore((s) => s.board);
   const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
@@ -126,14 +133,24 @@ export function DraftBoardModal({ draftId, draftName, isOpen, onClose }: DraftBo
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-white"
-            aria-label="Close draft board"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenSeason}
+              title="See every pod in this season"
+              className="cursor-pointer rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+            >
+              Season
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-white"
+              aria-label="Close draft board"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* Body */}

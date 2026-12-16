@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-05",
+  "dates": ["2026-12-05", "2026-10-27"],
+  "pods": [
+    {
+      "draftId": "delta",
+      "name": "Beta Pod",
+      "phase": "playing",
+      "numSeats": 3,
+      "totalMatches": 3,
+      "seatNames": {},
+      "redactedSeats": [1],
+      "standings": [
+        { "seat": 1, "matchWins": 1, "matchLosses": 0, "gameWins": 2, "gameLosses": 0, "omwPct": 0.33, "ogwPct": 0.33 },
+        { "seat": 2, "matchWins": 0, "matchLosses": 1, "gameWins": 0, "gameLosses": 2, "omwPct": 1, "ogwPct": 1 },
+        { "seat": 3, "matchWins": 0, "matchLosses": 0, "gameWins": 0, "gameLosses": 0, "omwPct": null, "ogwPct": null }
+      ],
+      "matches": [{ "seat1": 1, "seat2": 2, "seat1Wins": 2, "seat2Wins": 0 }]
+    },
+    {
+      "draftId": "gamma",
+      "name": "Gamma Pod",
+      "phase": "playing",
+      "numSeats": 3,
+      "totalMatches": 3,
+      "seatNames": { "1": "Bob", "2": "Carol", "3": "Alice" },
+      "redactedSeats": [],
+      "standings": [
+        { "seat": 3, "matchWins": 2, "matchLosses": 0, "gameWins": 4, "gameLosses": 1, "omwPct": 0.33, "ogwPct": 0.33 },
+        { "seat": 1, "matchWins": 0, "matchLosses": 1, "gameWins": 1, "gameLosses": 2, "omwPct": 1, "ogwPct": 0.8 },
+        { "seat": 2, "matchWins": 0, "matchLosses": 1, "gameWins": 0, "gameLosses": 2, "omwPct": 1, "ogwPct": 0.8 }
+      ],
+      "matches": [
+        { "seat1": 1, "seat2": 3, "seat1Wins": 1, "seat2Wins": 2 },
+        { "seat1": 2, "seat2": 3, "seat1Wins": 0, "seat2Wins": 2 }
+      ]
+    }
+  ]
+}

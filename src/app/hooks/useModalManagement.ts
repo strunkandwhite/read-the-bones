@@ -4,6 +4,11 @@ import { useLiveStore } from "../stores/liveStore";
 interface UseModalManagementProps {
   activeDraft: string | null;
   selectedSeat: number | null;
+  /**
+   * While the season view is open the deck builder only opens on a clicked
+   * player, so its remembered open state is neither restored nor updated.
+   */
+  seasonOpen: boolean;
 }
 
 interface UseModalManagementReturn {
@@ -16,6 +21,7 @@ interface UseModalManagementReturn {
 export function useModalManagement({
   activeDraft,
   selectedSeat,
+  seasonOpen,
 }: UseModalManagementProps): UseModalManagementReturn {
   const [deckBuilderModalOpen, setDeckBuilderModalOpen] = useState(false);
   const [draftBoardOpen, setDraftBoardOpen] = useState(false);
@@ -42,12 +48,13 @@ export function useModalManagement({
     if (restoredRef.current) return;
     if (!activeDraft || selectedSeat === null) return;
     restoredRef.current = true;
+    if (seasonOpen) return;
     const stored = localStorage.getItem("deckBuilderOpen");
     if (stored === "true") {
       setDeckBuilderActive(true);
       setDeckBuilderModalOpen(true); // eslint-disable-line react-hooks/set-state-in-effect -- restoring state from an external system (localStorage) after hydration
     }
-  }, [activeDraft, selectedSeat, setDeckBuilderActive]);
+  }, [activeDraft, selectedSeat, seasonOpen, setDeckBuilderActive]);
 
   // Persist modal open state to localStorage. Skip the initial render so the
   // stored "true" value isn't overwritten to "false" by the default state before
@@ -58,8 +65,9 @@ export function useModalManagement({
       mountedRef.current = true;
       return;
     }
+    if (seasonOpen) return;
     localStorage.setItem("deckBuilderOpen", String(deckBuilderModalOpen));
-  }, [deckBuilderModalOpen]);
+  }, [deckBuilderModalOpen, seasonOpen]);
 
   // Close modal and deactivate deck builder when draft/seat deselected
   useEffect(() => {

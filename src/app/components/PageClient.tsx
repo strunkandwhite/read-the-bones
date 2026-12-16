@@ -3,6 +3,7 @@
 import { useMemo, useEffect, useState, useCallback, useRef } from "react";
 import { useSharedDeckLoader } from "../hooks/useSharedDeckLoader";
 import { useModalManagement } from "../hooks/useModalManagement";
+import { useSeasonView, useSeatPeek } from "../hooks/useSeasonView";
 import { track } from "@vercel/analytics/react";
 import { CardTable } from "./CardTable";
 import { CardStatsModal } from "./CardStatsModal";
@@ -27,6 +28,10 @@ const DraftBoardModal = dynamic(
   () => import("./draft-board/DraftBoardModal").then((m) => m.DraftBoardModal),
   { ssr: false }
 );
+
+const SeasonModal = dynamic(() => import("./season/SeasonModal").then((m) => m.SeasonModal), {
+  ssr: false,
+});
 
 import { useHydration } from "../stores/hydration";
 import { useDraftStore } from "../stores/draftStore";
@@ -89,13 +94,29 @@ export function PageClient({
   const myDeckCardNames = useMyDeckCardNames();
   const deckBuilderActive = useLiveStore((s) => s.deckBuilderActive);
 
+  const { seasonDate, openSeason, changeSeason, closeSeason } = useSeasonView();
+
   const { deckBuilderModalOpen, setDeckBuilderModalOpen, draftBoardOpen, setDraftBoardOpen } =
     useModalManagement({
       activeDraft,
       selectedSeat,
+      seasonOpen: seasonDate !== null,
     });
 
-  useScrollLock(deckBuilderModalOpen);
+  // One lock for both: the deck builder opens over the season view, and
+  // separate locks would restore the page's overflow out of order.
+  useScrollLock(deckBuilderModalOpen || seasonDate !== null);
+
+  const openDeckBuilder = () => {
+    setDeckBuilderActive(true);
+    setDeckBuilderModalOpen(true);
+  };
+  const viewSeasonSeat = useSeatPeek({ deckBuilderModalOpen, openDeckBuilder });
+
+  const handleOpenSeason = () => {
+    setDraftBoardOpen(false);
+    openSeason((activeDraft && cardData.draftMetadata[activeDraft]?.date) || "latest");
+  };
 
   const searchHelpTrackedRef = useRef(false);
 
@@ -373,7 +394,7 @@ export function PageClient({
               </button>
             )}
             <StatsModal />
-            <Settings />
+            <Settings onOpenSeason={handleOpenSeason} />
           </div>
         </div>
 
@@ -454,6 +475,18 @@ export function PageClient({
           draftName={cardData.draftMetadata[activeDraft]?.name}
           isOpen={draftBoardOpen}
           onClose={() => setDraftBoardOpen(false)}
+          onOpenSeason={handleOpenSeason}
+        />
+      )}
+
+      {/* Season view — rendered before the deck builder, which opens on top of it */}
+      {seasonDate !== null && (
+        <SeasonModal
+          date={seasonDate}
+          escapeDisabled={deckBuilderModalOpen}
+          onDateChange={changeSeason}
+          onSeatClick={viewSeasonSeat}
+          onClose={closeSeason}
         />
       )}
 

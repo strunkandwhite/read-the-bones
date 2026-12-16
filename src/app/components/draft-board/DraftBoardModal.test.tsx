@@ -83,7 +83,7 @@ describe("DraftBoardModal next-pick derivation", () => {
       liveDraftStatus: makeStatus({ latestPickN: 20 }),
     });
 
-    render(<DraftBoardModal draftId="d1" isOpen onClose={() => {}} />);
+    render(<DraftBoardModal draftId="d1" isOpen onOpenSeason={() => {}} onClose={() => {}} />);
 
     expect(screen.getByTestId("next-pick-n").textContent).toBe("21");
   });
@@ -94,7 +94,7 @@ describe("DraftBoardModal next-pick derivation", () => {
       liveDraftStatus: makeStatus({ latestPickN: 16 }),
     });
 
-    render(<DraftBoardModal draftId="d1" isOpen onClose={() => {}} />);
+    render(<DraftBoardModal draftId="d1" isOpen onOpenSeason={() => {}} onClose={() => {}} />);
 
     // 16 picks made, single-pick region: round 2 (even/backward), pick 17
     // is posInRound 6 -> seat 10-6=4.
