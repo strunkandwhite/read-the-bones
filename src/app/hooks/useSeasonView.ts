@@ -73,7 +73,9 @@ export function useSeatPeek({
   return useCallback(
     (draftId: string, seat: number) => {
       const { activeDraft, selectedSeat } = useDraftStore.getState();
-      returnTo.current = { draftId: activeDraft, seat: selectedSeat };
+      // Already peeking (the name keeps focus, so Enter fires it again): the
+      // current selection is the peeked seat, not the viewer's own.
+      returnTo.current ??= { draftId: activeDraft, seat: selectedSeat };
       useLiveStore.getState().peekSeat(draftId, seat);
       openDeckBuilder();
       track("season_deck_open", { draft: draftId, seat });

@@ -33,6 +33,7 @@ export function makeFetchMySeat(set: SetState, get: GetState, recomputePicking: 
       });
       if (!res.ok) return;
       const data = await res.json();
+      if (useDraftStore.getState().activeDraft !== activeDraft) return;
       set({
         mySeat: data.seat,
         autoPick: data.autoPick,
@@ -108,6 +109,7 @@ export function makeRefreshSettings(set: SetState, get: GetState) {
       });
       if (!res.ok) return;
       const data = await res.json();
+      if (useDraftStore.getState().activeDraft !== activeDraft) return;
       set({
         autoPick: data.autoPick,
       });

@@ -472,11 +472,12 @@ useLiveStore.subscribe(
   () => syncDeckOwner()
 );
 
-// A deck that finishes loading after its picks arrived still needs them added.
+// A deck that loads, or is replaced by another seat's, after its picks arrived
+// still needs them added. Not debounced: the deck would show empty meanwhile.
 useLiveStore.subscribe(
-  (state) => state.deckReady,
-  (ready) => {
-    if (ready) debouncedSyncDeckWithPicks();
+  (state) => `${state.deckReady}|${state.deckState.draftId}|${state.deckState.seat}`,
+  () => {
+    if (useLiveStore.getState().deckReady) syncDeckWithPicks();
   }
 );
 

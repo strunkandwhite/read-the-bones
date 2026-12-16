@@ -721,12 +721,12 @@ useDraftStore.subscribe(
   () => useCardStore.getState().fetchCardData()
 );
 
-// pickVersion: a live pick landed — recompute derived state from board.picks
-// (already in every poll response) instead of refetching /api/cards. This
-// eliminates ~4,500 heavy API calls per 450-pick draft with 10 clients.
+// The board arrived or a live pick landed — recompute derived state from
+// board.picks (already in every poll response) instead of refetching /api/cards.
+// This eliminates ~4,500 heavy API calls per 450-pick draft with 10 clients.
 // The board field is read inside recompute() via useDraftStore.getState().
 useDraftStore.subscribe(
-  (state) => state.pickVersion,
+  (state) => state.board?.picks,
   () => recompute()
 );
 

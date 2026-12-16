@@ -11,7 +11,7 @@
  *   draftStore  →  cardStore  →  liveStore  →  (this module)
  *
  *   - cardStore.ts subscriptions: cardStore subscribes to draftStore changes
- *     (selectedDrafts, pickVersion, dataVersion, poolAsOfDraft, activeDraft,
+ *     (selectedDrafts, board.picks, dataVersion, poolAsOfDraft, activeDraft,
  *     hideTaken/selectedSeat). No liveStore dependency.
  *
  *   - liveStore.ts subscriptions:
@@ -25,7 +25,7 @@
  *       8. mySeat            → debouncedSyncDeckWithPicks() (identity fix)
  *       9. activeDraft/board.isSheetDraft/selectedSeat → syncLocalDeck() (local deck mode load)
  *      10. activeDraft/board.isSheetDraft/selectedSeat, mySeat → syncDeckOwner() (live-draft seat switch)
- *      11. deckReady         → debouncedSyncDeckWithPicks() once a deck has loaded
+ *      11. deckReady/deckState identity → syncDeckWithPicks() once a deck has loaded
  *
  *   - liveStore.ts registrations:
  *       registerSeatTokenProvider — lets draftStore attach X-Seat-Token to /live polls

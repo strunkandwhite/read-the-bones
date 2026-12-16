@@ -19,6 +19,25 @@ export function useIsAuthed(): boolean {
 }
 
 /**
+ * Reactive: true until the deck in the store belongs to the seat on screen and
+ * the draft's picks have arrived. A shared snapshot needs neither.
+ */
+export function useIsDeckLoading(): boolean {
+  const activeDraft = useDraftStore((s) => s.activeDraft);
+  const selectedSeat = useDraftStore((s) => s.selectedSeat);
+  const hasBoard = useDraftStore((s) => s.board !== null);
+  const isDeckLoaded = useLiveStore(
+    (s) =>
+      s.viewingSharedDeck ||
+      (hasBoard &&
+        s.deckReady &&
+        s.deckState.draftId === activeDraft &&
+        s.deckState.seat === selectedSeat)
+  );
+  return !isDeckLoaded;
+}
+
+/**
  * Reactive: true when the active draft is sheet-synced and a seat is selected
  * — the deck builder then persists locally (no tokens exist for sheet drafts).
  */

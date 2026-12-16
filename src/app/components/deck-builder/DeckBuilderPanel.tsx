@@ -23,7 +23,7 @@ import { useSlowRenderTracking } from "../../hooks/useSlowRenderTracking";
 import { useLiveStore } from "../../stores/liveStore";
 import { useDraftStore } from "../../stores/draftStore";
 import { useCardStore } from "../../stores/cardStore";
-import { useIsAuthed, useLocalDeckMode } from "../../stores/selectors";
+import { useIsAuthed, useIsDeckLoading, useLocalDeckMode } from "../../stores/selectors";
 
 interface DeckBuilderPanelProps {
   draftName: string;
@@ -61,6 +61,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
   const cardStats = useCardStore((s) => s.cardStatsMap);
 
   const viewedSeat = selectedSeat ?? state.seat;
+  const isDeckLoading = useIsDeckLoading();
   const isAuthed = useIsAuthed();
   const localDeckMode = useLocalDeckMode();
   const effectiveFloatedCards = isAuthed || localDeckMode ? floatedCards : [];
@@ -297,27 +298,35 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
         onDragEnd={handleDragEnd}
       >
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          <DeckZone
-            zone="sideboard"
-            columns={state.zones.sideboard}
-            scryfallData={scryfallData}
-            cardStats={cardStats}
-            floatedCards={effectiveFloatedCards}
-            queuedCardNames={effectiveQueuedCardNames}
-            onRemoveFloat={handleRemoveFloat}
-            onToggleQueue={isAuthed ? handleToggleQueue : undefined}
-          />
-          <div className="border-t border-zinc-700/30" />
-          <DeckZone
-            zone="deck"
-            columns={state.zones.deck}
-            scryfallData={scryfallData}
-            cardStats={cardStats}
-            floatedCards={effectiveFloatedCards}
-            queuedCardNames={effectiveQueuedCardNames}
-            onRemoveFloat={handleRemoveFloat}
-            onToggleQueue={isAuthed ? handleToggleQueue : undefined}
-          />
+          {isDeckLoading ? (
+            <p role="status" className="text-sm text-zinc-500">
+              Loading picks...
+            </p>
+          ) : (
+            <>
+              <DeckZone
+                zone="sideboard"
+                columns={state.zones.sideboard}
+                scryfallData={scryfallData}
+                cardStats={cardStats}
+                floatedCards={effectiveFloatedCards}
+                queuedCardNames={effectiveQueuedCardNames}
+                onRemoveFloat={handleRemoveFloat}
+                onToggleQueue={isAuthed ? handleToggleQueue : undefined}
+              />
+              <div className="border-t border-zinc-700/30" />
+              <DeckZone
+                zone="deck"
+                columns={state.zones.deck}
+                scryfallData={scryfallData}
+                cardStats={cardStats}
+                floatedCards={effectiveFloatedCards}
+                queuedCardNames={effectiveQueuedCardNames}
+                onRemoveFloat={handleRemoveFloat}
+                onToggleQueue={isAuthed ? handleToggleQueue : undefined}
+              />
+            </>
+          )}
         </div>
 
         <DragOverlay>

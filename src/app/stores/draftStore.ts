@@ -695,6 +695,7 @@ export const useDraftStore = create<DraftState>()(
         const gen = fetchGeneration;
         try {
           const { liveData, syncData, liveFailed } = await fetchPollData(currentDraft, gen);
+          if (useDraftStore.getState().activeDraft !== currentDraft) return;
           // Update stale flag based on whether the live fetch succeeded
           if (liveFailed) {
             useDraftStore.setState({ pollFailed: true });
@@ -767,6 +768,7 @@ export const useDraftStore = create<DraftState>()(
       const gen = ++fetchGeneration;
       try {
         const { liveData, syncData } = await fetchPollData(activeDraft, gen);
+        if (get().activeDraft !== activeDraft) return;
         applyPollResults(liveData, syncData, gen);
       } catch {
         // Silently ignore

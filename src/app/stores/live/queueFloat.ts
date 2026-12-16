@@ -177,8 +177,8 @@ export function makeFetchQueue(set: SetState, get: GetState) {
       const res = await fetch(`/api/drafts/${activeDraft}/queue`, {
         headers: { "X-Seat-Token": seatToken },
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = res.ok ? await res.json() : null;
+      if (data && useDraftStore.getState().activeDraft === activeDraft) {
         const queue = parseServerQueue(data.queue as ServerQueueEntry[]);
         const prevQueue = get().queue;
         const queueChanged = JSON.stringify(queue) !== JSON.stringify(prevQueue);
@@ -312,7 +312,7 @@ export function makeFetchFloatedCards(set: SetState, get: GetState) {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data?.cards) {
+        if (data?.cards && useDraftStore.getState().activeDraft === activeDraft) {
           const incoming: string[] = data.cards;
           const prevFloats = get().floatedCards;
           const floatsChanged =

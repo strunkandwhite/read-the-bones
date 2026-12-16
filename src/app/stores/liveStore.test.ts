@@ -3888,6 +3888,20 @@ describe("liveStore — idle poll cycles produce zero deck-state PUTs", () => {
   });
 });
 
+function makeLoadedBoard(): BoardData {
+  return {
+    picks: [],
+    numSeats: 4,
+    picksPerPlayer: 2,
+    doublePickAfterRound: null,
+    phase: "playing",
+    seatNames: {},
+    bannedCards: [],
+    isSheetDraft: false,
+    redactedSeats: [],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // syncDeckWithPicks — auth gating, speculative dedup, identity handling
 // ---------------------------------------------------------------------------
@@ -3895,7 +3909,15 @@ describe("liveStore — syncDeckWithPicks", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 404 }));
+    useDraftStore.setState({ activeDraft: "draft-1" });
   });
+
+  /** Select a seat whose deck and draft board have both arrived. */
+  function showLoadedDeck(seat: number) {
+    useLiveStore.setState({ deckState: createEmptyDeckState("draft-1", seat) });
+    useDraftStore.setState({ selectedSeat: seat, board: makeLoadedBoard() });
+  }
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -3908,7 +3930,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       deckReady: true,
       mySeat: 1,
     });
-    useDraftStore.setState({ selectedSeat: 1 });
+    showLoadedDeck(1);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const initialDeckState = useLiveStore.getState().deckState;
@@ -3927,7 +3949,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       deckReady: false,
       mySeat: 1,
     });
-    useDraftStore.setState({ selectedSeat: 1 });
+    showLoadedDeck(1);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const initialDeckState = useLiveStore.getState().deckState;
@@ -3944,7 +3966,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       viewingSharedDeck: true,
       mySeat: 1,
     });
-    useDraftStore.setState({ selectedSeat: 1 });
+    showLoadedDeck(1);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const initialDeckState = useLiveStore.getState().deckState;
@@ -3963,7 +3985,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       floatedCards: [],
       queue: [],
     });
-    useDraftStore.setState({ selectedSeat: 2 });
+    showLoadedDeck(2);
     useCardStore.setState({
       seatCardList: ["Lightning Bolt", "Counterspell"],
       scryfallDataMap: new Map(),
@@ -3988,7 +4010,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       queue: [{ mode: "pause", cards: [{ cardId: 9, cardName: "Brainstorm" }] }],
     });
     // Viewing seat 2's deck — not authed
-    useDraftStore.setState({ selectedSeat: 2 });
+    showLoadedDeck(2);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -4011,7 +4033,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       floatedCards: ["Force of Will"],
       queue: [{ mode: "flow-through", cards: [{ cardId: 5, cardName: "Brainstorm" }] }],
     });
-    useDraftStore.setState({ selectedSeat: 3 });
+    showLoadedDeck(3);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -4033,7 +4055,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       floatedCards: ["Brainstorm"], // also in queue
       queue: [{ mode: "flow-through", cards: [{ cardId: 5, cardName: "Brainstorm" }] }],
     });
-    useDraftStore.setState({ selectedSeat: 4 });
+    showLoadedDeck(4);
     useCardStore.setState({ seatCardList: [], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -4054,7 +4076,7 @@ describe("liveStore — syncDeckWithPicks", () => {
       floatedCards: [],
       queue: [{ mode: "flow-through", cards: [{ cardId: 1, cardName: "Lightning Bolt" }] }],
     });
-    useDraftStore.setState({ selectedSeat: 5 });
+    showLoadedDeck(5);
     // Lightning Bolt is both picked AND in queue
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
@@ -4125,7 +4147,9 @@ describe("liveStore — deck row migration", () => {
 
   it("dispatches MIGRATE_ROWS before REBUILD when the deck builder syncs", () => {
     const dispatched: DeckAction["type"][] = [];
+    useDraftStore.setState({ board: makeLoadedBoard() });
     useLiveStore.setState({
+      deckState: createEmptyDeckState("draft-1", 1),
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,

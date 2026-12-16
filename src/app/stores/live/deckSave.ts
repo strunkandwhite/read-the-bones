@@ -24,7 +24,11 @@ import type { SetState, GetState } from "../liveStore";
 let enteringSharedView = false;
 
 let deckDirty = false;
-let deckInFlight = false;
+// The save currently on the wire for the active draft, if any.
+let inFlightSave: Promise<void> | null = null;
+// Unfinished saves by draft. Outlives a draft switch, so coming straight back
+// reloads the deck as it was left rather than as it was before the save.
+const unsettledSaves = new Map<string, Promise<void>>();
 let deckPendingSave = false;
 let deckSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let justHydrated = false;
@@ -40,6 +44,7 @@ const DECK_SAVE_STATUS_RESET_MS = 2000;
 // After a network error, wait before retrying the save so a brief outage
 // doesn't immediately hammer the server.
 const DECK_SAVE_RETRY_DELAY_MS = 5000;
+const DECK_LOAD_RETRY_DELAY_MS = 5000;
 
 // ---------------------------------------------------------------------------
 // Exported flag accessors (for wiring.ts subscriptions and activeDraft handler)
@@ -55,7 +60,7 @@ export function getEnteringSharedView(): boolean {
 
 export function resetDeckSaveState(): void {
   deckDirty = false;
-  deckInFlight = false;
+  inFlightSave = null;
   deckPendingSave = false;
   justHydrated = false;
   if (deckSaveTimer) {
@@ -95,6 +100,37 @@ function isViewingUnownedSeat(get: GetState): boolean {
 // flushDeckSave — the actual HTTP PUT
 // ---------------------------------------------------------------------------
 
+type SaveOutcome = "saved" | "rejected" | "unreachable";
+
+async function putDeck(
+  draftId: string,
+  seatToken: string,
+  deckState: DeckState
+): Promise<SaveOutcome> {
+  try {
+    const res = await fetch(`/api/drafts/${draftId}/deck-state`, {
+      method: "PUT",
+      headers: {
+        "X-Seat-Token": seatToken,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(deckState),
+    });
+    return res.ok ? "saved" : "rejected";
+  } catch {
+    return "unreachable";
+  }
+}
+
+function showDeckSaved(getLiveStore: () => { getState: GetState; setState: SetState }): void {
+  getLiveStore().setState({ deckSaveStatus: "saved" });
+  setTimeout(() => {
+    if (getLiveStore().getState().deckSaveStatus === "saved") {
+      getLiveStore().setState({ deckSaveStatus: "idle" });
+    }
+  }, DECK_SAVE_STATUS_RESET_MS);
+}
+
 async function flushDeckSave(
   scheduledForDraft: string,
   getLiveStore: () => { getState: GetState; setState: SetState }
@@ -102,7 +138,7 @@ async function flushDeckSave(
   const { seatToken, mySeat, deckState } = getLiveStore().getState();
   const activeDraft = useDraftStore.getState().activeDraft;
   if (activeDraft !== scheduledForDraft) return;
-  if (!activeDraft || !deckDirty || deckInFlight) return;
+  if (!activeDraft || !deckDirty) return;
 
   if (!seatToken) {
     // Local deck mode (sheet drafts): persist to localStorage instead of the
@@ -111,12 +147,7 @@ async function flushDeckSave(
     if (!getLocalDeckMode() || deckState.draftId !== activeDraft) return;
     saveLocalDeckState(deckState);
     deckDirty = false;
-    getLiveStore().setState({ deckSaveStatus: "saved" });
-    setTimeout(() => {
-      if (getLiveStore().getState().deckSaveStatus === "saved") {
-        getLiveStore().setState({ deckSaveStatus: "idle" });
-      }
-    }, DECK_SAVE_STATUS_RESET_MS);
+    showDeckSaved(getLiveStore);
     return;
   }
 
@@ -127,42 +158,44 @@ async function flushDeckSave(
     return;
   }
 
-  deckInFlight = true;
+  // Cleared before sending, so an edit made during the request counts as new.
+  deckDirty = false;
   getLiveStore().setState({ deckSaveStatus: "saving" });
 
-  try {
-    const res = await fetch(`/api/drafts/${activeDraft}/deck-state`, {
-      method: "PUT",
-      headers: {
-        "X-Seat-Token": seatToken,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(deckState),
-    });
-    if (res.ok) {
-      deckDirty = false;
-      getLiveStore().setState({ deckSaveStatus: "saved" });
-      setTimeout(() => {
-        if (getLiveStore().getState().deckSaveStatus === "saved") {
-          getLiveStore().setState({ deckSaveStatus: "idle" });
-        }
-      }, DECK_SAVE_STATUS_RESET_MS);
+  const previousSave = unsettledSaves.get(activeDraft);
+  const sendAndSettle = async (): Promise<void> => {
+    if (previousSave) await previousSave;
+    const outcome = await putDeck(activeDraft, seatToken, deckState);
+
+    if (unsettledSaves.get(activeDraft) === save) unsettledSaves.delete(activeDraft);
+    // A newer save, or another draft, has taken over the save state.
+    if (inFlightSave !== save) return;
+    inFlightSave = null;
+
+    if (outcome === "saved") {
+      showDeckSaved(getLiveStore);
     } else {
       getLiveStore().setState({ deckSaveStatus: "idle" });
+      const onScreen = getLiveStore().getState().deckState;
+      if (onScreen.draftId === deckState.draftId && onScreen.seat === deckState.seat) {
+        deckDirty = true;
+      }
     }
-  } catch {
-    getLiveStore().setState({ deckSaveStatus: "idle" });
-    setTimeout(() => {
-      if (deckDirty) void flushDeckSave(scheduledForDraft, getLiveStore);
-    }, DECK_SAVE_RETRY_DELAY_MS);
-  }
+    if (outcome === "unreachable") {
+      setTimeout(() => {
+        if (deckDirty) void flushDeckSave(scheduledForDraft, getLiveStore);
+      }, DECK_SAVE_RETRY_DELAY_MS);
+    }
 
-  deckInFlight = false;
-
-  if (deckPendingSave) {
-    deckPendingSave = false;
-    await flushDeckSave(scheduledForDraft, getLiveStore);
-  }
+    if (deckPendingSave) {
+      deckPendingSave = false;
+      await flushDeckSave(scheduledForDraft, getLiveStore);
+    }
+  };
+  const save = sendAndSettle();
+  inFlightSave = save;
+  unsettledSaves.set(activeDraft, save);
+  await save;
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +203,7 @@ async function flushDeckSave(
 // ---------------------------------------------------------------------------
 
 function scheduleDeckSave(getLiveStore: () => { getState: GetState; setState: SetState }): void {
-  if (deckInFlight) {
+  if (inFlightSave) {
     deckPendingSave = true;
     return;
   }
@@ -182,14 +215,15 @@ function scheduleDeckSave(getLiveStore: () => { getState: GetState; setState: Se
   }, DECK_SAVE_DEBOUNCE_MS);
 }
 
-/** Save a debounced edit now, before the deck it belongs to is replaced. */
+/** Save any unsent edit now, before the deck it belongs to is replaced. */
 function flushPendingDeckSave(
   getLiveStore: () => { getState: GetState; setState: SetState }
 ): void {
   const { activeDraft } = useDraftStore.getState();
-  if (!deckSaveTimer || !activeDraft) return;
-  clearTimeout(deckSaveTimer);
+  if (!activeDraft || (!deckSaveTimer && !deckPendingSave)) return;
+  if (deckSaveTimer) clearTimeout(deckSaveTimer);
   deckSaveTimer = null;
+  deckPendingSave = false;
   void flushDeckSave(activeDraft, getLiveStore);
 }
 
@@ -207,9 +241,10 @@ export function makeSyncDeckWithPicks(get: GetState) {
       floatedCards,
       queue,
       viewingSharedDeck,
+      deckState,
     } = get();
     const { scryfallDataMap, seatCardList } = useCardStore.getState();
-    const { selectedSeat } = useDraftStore.getState();
+    const { activeDraft, selectedSeat, board } = useDraftStore.getState();
 
     if (!deckBuilderActive || !deckReady) return;
 
@@ -218,6 +253,12 @@ export function makeSyncDeckWithPicks(get: GetState) {
     // Shared snapshots are immutable — they get their rows split for display,
     // but must never be rebuilt from the viewer's picks.
     if (viewingSharedDeck) return;
+
+    // The deck, the board and the cards load separately. Rebuilding before they
+    // all describe the seat on screen would strip a saved arrangement, or fill
+    // one seat's deck with another's picks.
+    const isDeckOnScreen = deckState.draftId === activeDraft && deckState.seat === selectedSeat;
+    if (!board || !isDeckOnScreen) return;
 
     const isAuthed = mySeat !== null && mySeat === selectedSeat;
     const canonicalCards = computeMyDeckCardNames({
@@ -256,8 +297,10 @@ export function makeDispatchDeck(
     if (action.type === "INIT_FROM_SNAPSHOT") {
       const prev = get().deckState;
       const next = deckReducer(prev, action);
-      if (next !== prev) set({ deckState: next });
+      // Before set(): replacing the deck adds its seat's picks synchronously,
+      // and that rebuild must not count as an edit to save.
       justHydrated = true;
+      if (next !== prev) set({ deckState: next });
       return;
     }
 
@@ -340,65 +383,76 @@ export function makeShareDeck(get: GetState) {
 }
 
 export function makeFetchDeckState(set: SetState, get: GetState) {
-  return async (): Promise<void> => {
+  const fetchDeckState = async (): Promise<void> => {
     if (get().viewingSharedDeck) return;
     const { seatToken } = get();
-    const activeDraft = useDraftStore.getState().activeDraft;
+    const { activeDraft, selectedSeat } = useDraftStore.getState();
     if (!activeDraft) return;
 
-    // The request was for the viewer's own deck, so it no longer applies once
-    // they have moved to another draft or seat.
-    const isSuperseded = () =>
-      useDraftStore.getState().activeDraft !== activeDraft || isViewingUnownedSeat(get);
+    const showEmptyDeck = (seat: number) =>
+      get().dispatchDeck({
+        type: "INIT_FROM_SNAPSHOT",
+        snapshot: createEmptyDeckState(activeDraft, seat),
+      });
 
     if (isViewingUnownedSeat(get)) {
-      const snapshot = createEmptyDeckState(
-        activeDraft,
-        useDraftStore.getState().selectedSeat ?? 0
-      );
-      get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot });
+      showEmptyDeck(selectedSeat ?? 0);
     } else if (seatToken) {
+      // The request was for the viewer's own deck, so it no longer applies once
+      // they have moved to another draft or seat.
+      const isSuperseded = () =>
+        useDraftStore.getState().activeDraft !== activeDraft || isViewingUnownedSeat(get);
+
+      const unsettledSave = unsettledSaves.get(activeDraft);
+      if (unsettledSave) await unsettledSave;
+      if (isSuperseded()) return;
+
+      let snapshot: DeckState | null = null;
       try {
         const res = await fetch(`/api/drafts/${activeDraft}/deck-state`, {
           headers: { "X-Seat-Token": seatToken },
         });
-        if (isSuperseded()) return;
-        if (res.ok) {
-          const snapshot = await res.json();
-          if (isSuperseded()) return;
-          const identifiedSnapshot = {
-            ...snapshot,
-            draftId: activeDraft,
-            // The server only stores a deck under its token's seat, so its own
-            // seat is right even before mySeat resolves. The selected seat may
-            // be someone else's.
-            seat: get().mySeat ?? snapshot.seat,
-          };
-          get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot: identifiedSnapshot });
-        } else {
-          const mySeat = get().mySeat ?? useDraftStore.getState().selectedSeat;
-          const emptyDeck = createEmptyDeckState(activeDraft, mySeat ?? 0);
-          get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot: emptyDeck });
-        }
+        if (res.status >= 500) throw new Error(`Deck load failed: ${res.status}`);
+        if (res.ok) snapshot = (await res.json()) as DeckState;
       } catch {
         if (isSuperseded()) return;
-        // Network error — stay with empty state
+        // Starting empty would save over a stored deck that merely failed to load.
+        setTimeout(() => {
+          if (!isSuperseded() && !get().deckReady) void fetchDeckState();
+        }, DECK_LOAD_RETRY_DELAY_MS);
+        return;
       }
-    } else if (getLocalDeckMode()) {
+      if (isSuperseded()) return;
+
+      const currentSeat = useDraftStore.getState().selectedSeat;
+      // The server only stores a deck under its token's seat, so a stored deck
+      // reveals whose token this is even before mySeat resolves.
+      const ownSeat = get().mySeat ?? snapshot?.seat ?? currentSeat ?? 0;
+      if (currentSeat !== null && ownSeat !== currentSeat) {
+        showEmptyDeck(currentSeat);
+      } else if (snapshot) {
+        get().dispatchDeck({
+          type: "INIT_FROM_SNAPSHOT",
+          snapshot: { ...snapshot, draftId: activeDraft, seat: ownSeat },
+        });
+      } else {
+        showEmptyDeck(ownSeat);
+      }
+    } else if (getLocalDeckMode() && selectedSeat !== null) {
       // Local deck mode (sheet drafts): restore from localStorage, or start
       // empty with correct identity so saves/share/header work.
-      const selectedSeat = useDraftStore.getState().selectedSeat;
-      if (selectedSeat !== null) {
-        const snapshot =
-          loadLocalDeckState(activeDraft, selectedSeat) ??
-          createEmptyDeckState(activeDraft, selectedSeat);
-        get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot });
+      const stored = loadLocalDeckState(activeDraft, selectedSeat);
+      if (stored) {
+        get().dispatchDeck({ type: "INIT_FROM_SNAPSHOT", snapshot: stored });
+      } else {
+        showEmptyDeck(selectedSeat);
       }
     }
 
     deckDirty = false;
     set({ deckReady: true });
   };
+  return fetchDeckState;
 }
 
 // ---------------------------------------------------------------------------
@@ -483,7 +537,8 @@ export function makePeekSeat(
   syncDeckIdentity: () => void
 ) {
   return (draftId: string | null, seat: number | null): void => {
-    if (get().viewingSharedDeck) {
+    const leavingSharedView = get().viewingSharedDeck;
+    if (leavingSharedView) {
       // A shared snapshot carries a real draft and seat, so left in place it
       // would be saved as the viewer's own arrangement of that seat.
       resetDeckSaveState();
@@ -496,8 +551,12 @@ export function makePeekSeat(
       flushPendingDeckSave(getLiveStore);
     }
 
+    const draftChanged = useDraftStore.getState().activeDraft !== draftId;
     useDraftStore.getState().setViewTarget(draftId, seat);
     // Selecting the pair already on screen fires no subscription.
     syncDeckIdentity();
+    // Still not loaded: this is the viewer's own in-app seat, whose deck only
+    // loads on a draft switch and was never requested in shared view.
+    if (leavingSharedView && !draftChanged && !get().deckReady) void get().fetchDeckState();
   };
 }
