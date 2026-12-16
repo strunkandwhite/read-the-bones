@@ -4,7 +4,7 @@
 
 import type { Client } from "@libsql/client";
 import { parseScryfallJson, matchesColorFilter, parseBannedCardKeys } from "./helpers";
-import { aggregateMatchRecords, computeTiebreakers, getHeadToHeadWinner } from "./matches";
+import { computeStandings, type StandingsResult } from "./matches";
 import { cardNameKey } from "../../cardNames";
 
 export interface GetPicksParams {
@@ -212,28 +212,6 @@ export async function getAvailableCards(
 // Standings Query
 // ============================================================================
 
-export interface StandingsEntry {
-  seat: number;
-  matchWins: number;
-  matchLosses: number;
-  gameWins: number;
-  gameLosses: number;
-  omwPct: number | null;
-  ogwPct: number | null;
-}
-
-export interface MatchRecord {
-  seat1: number;
-  seat2: number;
-  seat1Wins: number;
-  seat2Wins: number;
-}
-
-export interface StandingsResult {
-  standings: StandingsEntry[];
-  matches: MatchRecord[];
-}
-
 /**
  * Get match standings for a draft.
  * Computes wins/losses from match_events table.
@@ -255,109 +233,7 @@ export async function getStandings(
     args: [draftId],
   });
 
-  const matches: MatchRecord[] = result.rows.map((row) => ({
-    seat1: row.seat1 as number,
-    seat2: row.seat2 as number,
-    seat1Wins: row.seat1_wins as number,
-    seat2Wins: row.seat2_wins as number,
-  }));
-
-  // Aggregate stats per seat using shared helper
-  const aggregated = aggregateMatchRecords(result.rows);
-  const stats = new Map<
-    number,
-    { matchWins: number; matchLosses: number; gameWins: number; gameLosses: number }
-  >();
-  for (const [key, rec] of aggregated) {
-    const seat = Number(key.split(":")[1]);
-    stats.set(seat, rec);
-  }
-
-  // Compute tiebreakers (OMW%, OGW%)
-  const tiebreakers = computeTiebreakers(stats, matches);
-
-  // Convert to array and sort.
-  const entries: StandingsEntry[] = [];
-  const seatsInStandings = new Set<number>();
-
-  for (const [seat, s] of stats) {
-    seatsInStandings.add(seat);
-    const tb = tiebreakers.get(seat);
-    entries.push({
-      seat,
-      matchWins: s.matchWins,
-      matchLosses: s.matchLosses,
-      gameWins: s.gameWins,
-      gameLosses: s.gameLosses,
-      omwPct: tb?.omwPct ?? null,
-      ogwPct: tb?.ogwPct ?? null,
-    });
-  }
-
-  // Quantize a tiebreaker percentage for comparison, treating null as
-  // sorting last. OMW%/OGW% are averages of small fractions, so values that
-  // genuinely differ do so by far more than 1e-12 — but float summation
-  // order can leave ~1e-16 noise between values that are equal in exact
-  // arithmetic (e.g. two seats whose opponent sets differ only by swapping
-  // opponents with identical records). Rounding before comparing lets such
-  // values tie so the next tiebreaker decides.
-  const quantizePct = (pct: number | null): number => (pct === null ? -1 : Math.round(pct * 1e12));
-
-  // Sort: match wins DESC → OMW% DESC (nulls last) → OGW% DESC (nulls last)
-  entries.sort((a, b) => {
-    if (b.matchWins !== a.matchWins) return b.matchWins - a.matchWins;
-    const aOmw = quantizePct(a.omwPct);
-    const bOmw = quantizePct(b.omwPct);
-    if (bOmw !== aOmw) return bOmw - aOmw;
-    const aOgw = quantizePct(a.ogwPct);
-    const bOgw = quantizePct(b.ogwPct);
-    return bOgw - aOgw;
-  });
-
-  // Final tiebreaker: when exactly two seats remain tied after OGW% and one
-  // beat the other, the head-to-head winner ranks higher. Groups of three or
-  // more keep their sorted order — pairwise results there can be cyclic, so
-  // head-to-head is ill-defined.
-  for (let i = 0; i < entries.length;) {
-    let groupEnd = i + 1;
-    while (
-      groupEnd < entries.length &&
-      entries[groupEnd].matchWins === entries[i].matchWins &&
-      quantizePct(entries[groupEnd].omwPct) === quantizePct(entries[i].omwPct) &&
-      quantizePct(entries[groupEnd].ogwPct) === quantizePct(entries[i].ogwPct)
-    ) {
-      groupEnd++;
-    }
-    if (groupEnd - i === 2) {
-      const winner = getHeadToHeadWinner(matches, entries[i].seat, entries[i + 1].seat);
-      if (winner === entries[i + 1].seat) {
-        [entries[i], entries[i + 1]] = [entries[i + 1], entries[i]];
-      }
-    }
-    i = groupEnd;
-  }
-
-  // Append seats with no matches (if numSeats provided)
-  if (numSeats != null) {
-    for (let seat = 1; seat <= numSeats; seat++) {
-      if (!seatsInStandings.has(seat)) {
-        entries.push({
-          seat,
-          matchWins: 0,
-          matchLosses: 0,
-          gameWins: 0,
-          gameLosses: 0,
-          omwPct: null,
-          ogwPct: null,
-        });
-      }
-    }
-  }
-
-  return {
-    standings: entries,
-    matches,
-  };
+  return computeStandings(result.rows, numSeats);
 }
 
 // ============================================================================
