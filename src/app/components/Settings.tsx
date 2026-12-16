@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { track } from "@vercel/analytics/react";
 import { DraftSelector, groupDraftsByDate } from "./DraftSelector";
 import { PoolSelector } from "./PoolSelector";
@@ -12,10 +13,12 @@ import { useIsAuthed } from "../stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
 
 interface SettingsProps {
+  /** Season the link opens: the active draft's date, or "latest". */
+  linkedSeason: string;
   onOpenSeason: () => void;
 }
 
-export function Settings({ onOpenSeason }: SettingsProps) {
+export function Settings({ linkedSeason, onOpenSeason }: SettingsProps) {
   // Draft store
   const activeDraft = useDraftStore((s) => s.activeDraft);
   const selectedDrafts = useDraftStore((s) => s.selectedDrafts);
@@ -79,6 +82,14 @@ export function Settings({ onOpenSeason }: SettingsProps) {
 
   const [isOpen, setIsOpen] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
+
+  const handleSeasonLinkClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    // Leave opening a new tab or window to the browser.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    setIsOpen(false);
+    onOpenSeason();
+  };
 
   // Callbacks that compose store actions with side effects
   const handleActiveDraftChange = useCallback(
@@ -223,17 +234,6 @@ export function Settings({ onOpenSeason }: SettingsProps) {
 
               <HowItWorks />
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsOpen(false);
-                  onOpenSeason();
-                }}
-                className="mb-6 w-full cursor-pointer rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-              >
-                Season standings
-              </button>
-
               {/* Draft view section */}
               <div className="mb-6">
                 <h3 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -363,6 +363,21 @@ export function Settings({ onOpenSeason }: SettingsProps) {
                   onChange={handlePoolAsOfChange}
                   disabled={isLoading || poolLockedByActiveDraft}
                 />
+              </div>
+
+              {/* Season section */}
+              <div className="mb-6 border-t border-zinc-200 pt-6 dark:border-zinc-700">
+                <h3 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                  Season standings
+                </h3>
+                <a
+                  href={`?season=${linkedSeason}`}
+                  onClick={handleSeasonLinkClick}
+                  className="text-sm text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  See every pod from{" "}
+                  {linkedSeason === "latest" ? "the latest season" : linkedSeason}
+                </a>
               </div>
 
               {/* Drafts section */}

@@ -113,9 +113,10 @@ export function PageClient({
   };
   const viewSeasonSeat = useSeatPeek({ deckBuilderModalOpen, openDeckBuilder });
 
+  const linkedSeason = (activeDraft && cardData.draftMetadata[activeDraft]?.date) || "latest";
   const handleOpenSeason = () => {
     setDraftBoardOpen(false);
-    openSeason((activeDraft && cardData.draftMetadata[activeDraft]?.date) || "latest");
+    openSeason(linkedSeason);
   };
 
   const searchHelpTrackedRef = useRef(false);
@@ -394,7 +395,7 @@ export function PageClient({
               </button>
             )}
             <StatsModal />
-            <Settings onOpenSeason={handleOpenSeason} />
+            <Settings linkedSeason={linkedSeason} onOpenSeason={handleOpenSeason} />
           </div>
         </div>
 

@@ -40,7 +40,9 @@ test.describe("Season view", () => {
     await page.goto("/");
     await expect(page.locator("table")).toBeVisible();
     await openSettings(page);
-    await page.getByRole("button", { name: "Season standings" }).click();
+    const link = page.getByRole("link", { name: "See every pod from 2026-03-01" });
+    await expect(link).toHaveAttribute("href", "?season=2026-03-01");
+    await link.click();
 
     await expect(gammaPod(page)).toBeVisible();
     await expect(page).toHaveURL(/\?season=/);
