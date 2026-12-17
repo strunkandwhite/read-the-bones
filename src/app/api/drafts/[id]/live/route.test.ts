@@ -116,8 +116,8 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.liveSig).toBe(DEFAULT_SIG.sig);
   });
 
-  it("returns the player names of a draft with no sheet, and nothing per-seat", async () => {
-    mockDraftMeta({ sheet_id: null });
+  it("returns the player names and nothing per-seat, even with an old seat header", async () => {
+    mockDraftMeta();
     mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice", "3": "Carol" });
     mockGetMatchCount.mockResolvedValueOnce(0);

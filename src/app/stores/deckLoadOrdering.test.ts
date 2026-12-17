@@ -39,13 +39,17 @@ const names = (deck: DeckState, zone: "deck" | "sideboard") =>
   Object.values(deck.zones[zone]).flat().sort();
 
 describe("deck load ordering", () => {
+  /** `live` and `cards` apply to every draft; `live:<draft>` overrides one. */
   let latency: Record<string, number>;
+  /** Picks by draft; a draft not listed has PICKS. */
+  let podPicks: Record<string, { name: string; seat: number }[]>;
 
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers();
     localStorage.clear();
     latency = { live: 200, cards: 600 };
+    podPicks = {};
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/drafts/other/live")) {
@@ -75,14 +79,16 @@ describe("deck load ordering", () => {
         });
       }
       if (url.includes("/live")) {
-        await delay(latency.live);
+        const draftId = url.split("/")[3];
+        await delay(latency[`live:${draftId}`] ?? latency.live);
+        const picks = podPicks[draftId] ?? PICKS;
         return json({
-          latestPickN: 3,
+          latestPickN: picks.length,
           nextSeat: null,
           recentPicks: [],
           matchCount: 0,
           totalMatches: 0,
-          picks: PICKS.map((p, i) => ({
+          picks: picks.map((p, i) => ({
             pickN: i + 1,
             seat: p.seat,
             cardName: p.name,
@@ -99,11 +105,12 @@ describe("deck load ordering", () => {
         });
       }
       if (url.startsWith("/api/cards?")) {
+        const draftId = new URLSearchParams(url.split("?")[1]).get("activeDraft") ?? "";
         await delay(latency.cards);
         return json({
           // Only this pod's cube has the card, as with any older draft.
-          cards: url.includes("activeDraft=d1") ? [PONDER] : [],
-          takenCards: PICKS,
+          cards: draftId === "d1" ? [PONDER] : [],
+          takenCards: podPicks[draftId] ?? PICKS,
           cubeCopies: {},
           draftIds: [],
           draftMetadata: {},
@@ -122,6 +129,10 @@ describe("deck load ordering", () => {
 
   const stored = (seat = 3) =>
     JSON.parse(localStorage.getItem(`localDeckState:d1:${seat}`)!) as DeckState;
+  const storedFloats = (draftId: string, seat: number): string[] | null =>
+    JSON.parse(localStorage.getItem(`localFloats:${draftId}:${seat}`) ?? "null");
+  const storedKeys = () =>
+    Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? "");
 
   async function stores() {
     const { useLiveStore } = await import("./liveStore");
@@ -170,8 +181,10 @@ describe("deck load ordering", () => {
       live.getState().peekSeat("d1", 4);
       live.getState().setDeckBuilderActive(true);
       await vi.advanceTimersByTimeAsync(6000);
-      const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-      expect(keys.filter((key) => key?.startsWith("localDeckState:"))).toEqual([]);
+      const deckKeys = storedKeys().filter(
+        (key) => key.startsWith("localDeckState:") || key.startsWith("localFloats:")
+      );
+      expect(deckKeys).toEqual([]);
       expect(live.getState().deckState.seat).toBe(4);
     }
   );
@@ -314,5 +327,112 @@ describe("deck load ordering", () => {
       ["Bolt"],
       ["Counterspell"],
     ]);
+  });
+
+  describe("added cards", () => {
+    /** Opens draft `draftId`, with seat 3 remembered for each draft used here. */
+    async function openDraft(draftId: string) {
+      localStorage.setItem("activeDraft", draftId);
+      localStorage.setItem("selectedSeats", JSON.stringify({ a: 3, b: 3, d1: 3 }));
+      const s = await stores();
+      s.draft.getState().hydrate({ completedDraftIds: ["old"] });
+      return s;
+    }
+
+    it("switching drafts keeps the new draft's added cards until its own board arrives", async () => {
+      podPicks = { a: [{ name: "Wish", seat: 1 }], b: [{ name: "Lotus", seat: 2 }] };
+      latency = { ...latency, cards: 100 };
+      localStorage.setItem("localFloats:b:3", JSON.stringify(["Wish", "Lotus"]));
+      const { live, draft } = await openDraft("a");
+      await vi.advanceTimersByTimeAsync(2000);
+
+      draft.getState().setActiveDraft("b");
+      expect(storedFloats("b", 3)).toEqual(["Wish", "Lotus"]);
+      expect(live.getState().floatedCards).toEqual(["Wish", "Lotus"]);
+
+      // B's own board takes Lotus; Wish was only taken in A.
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(storedFloats("b", 3)).toEqual(["Wish"]);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+    });
+
+    it("the card data of the pod just left, arriving late, does not drop added cards", async () => {
+      podPicks = { a: [{ name: "Wish", seat: 1 }], b: [{ name: "Lotus", seat: 2 }] };
+      latency = { ...latency, live: 100, cards: 600, "live:b": 2000 };
+      localStorage.setItem("localFloats:b:3", JSON.stringify(["Wish", "Lotus"]));
+      const { live, draft } = await openDraft("a");
+      await vi.advanceTimersByTimeAsync(300);
+
+      // A's /api/cards is still in flight, and lands while B has no board.
+      draft.getState().setActiveDraft("b");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(storedFloats("b", 3)).toEqual(["Wish", "Lotus"]);
+      expect(live.getState().floatedCards).toEqual(["Wish", "Lotus"]);
+
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(storedFloats("b", 3)).toEqual(["Wish"]);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+    });
+
+    it("a season peek at another pod shows no added cards and drops none", async () => {
+      podPicks = { b: [{ name: "Lotus", seat: 2 }], c: [{ name: "Wish", seat: 1 }] };
+      localStorage.setItem("localFloats:b:3", JSON.stringify(["Wish"]));
+      localStorage.setItem("localFloats:c:4", JSON.stringify(["Brainstorm"]));
+      const { live } = await openDraft("b");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+
+      live.getState().peekSeat("c", 4);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual([]);
+
+      live.getState().leavePeek("b", 3);
+      expect(storedFloats("b", 3)).toEqual(["Wish"]);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(storedFloats("b", 3)).toEqual(["Wish"]);
+      expect(storedFloats("c", 4)).toEqual(["Brainstorm"]);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+    });
+
+    it("a peek at another seat of the same pod shows no added cards and stores none", async () => {
+      localStorage.setItem("localFloats:d1:3", JSON.stringify(["Wish"]));
+      localStorage.setItem("localFloats:d1:4", JSON.stringify(["Lotus"]));
+      const { live } = await openDraft("d1");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+
+      live.getState().peekSeat("d1", 4);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual([]);
+      live.getState().addFloat("Brainstorm");
+      live.getState().removeFloat("Lotus");
+      expect(live.getState().floatedCards).toEqual([]);
+      expect(storedFloats("d1", 4)).toEqual(["Lotus"]);
+      expect(storedFloats("d1", 3)).toEqual(["Wish"]);
+
+      live.getState().leavePeek("d1", 3);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+    });
+
+    it("Add and Remove in a shared view of another draft write nothing", async () => {
+      localStorage.setItem("selectedSeats", JSON.stringify({ d1: 3, d2: 5 }));
+      localStorage.setItem("localFloats:d2:5", JSON.stringify(["Wish"]));
+      localStorage.setItem("activeDraft", "d1");
+      const { live, draft } = await stores();
+      draft.getState().hydrate({ completedDraftIds: ["old"] });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      live.getState().enterSharedView("d2", 2, createEmptyDeckState("d2", 2));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual([]);
+
+      live.getState().addFloat("Lotus");
+      live.getState().removeFloat("Wish");
+      expect(live.getState().floatedCards).toEqual([]);
+      expect(storedFloats("d2", 2)).toBeNull();
+      expect(storedFloats("d2", 5)).toEqual(["Wish"]);
+    });
   });
 });

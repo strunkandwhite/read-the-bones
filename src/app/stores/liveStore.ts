@@ -155,7 +155,6 @@ useDraftStore.subscribe(
         // Preserve viewingSharedDeck when enterSharedView signalled this switch
         viewingSharedDeck: getEnteringSharedView(),
       });
-      useLiveStore.getState().fetchFloatedCards();
       useLiveStore.getState().fetchDeckState();
     } else {
       resetDeckSaveState();

@@ -639,9 +639,9 @@ useDraftStore.subscribe(
     prevPickN = -1;
     lastLiveSig = null; // draft switched — never reuse a sig from the previous draft
     // Drop everything scoped to the draft we just left. Consumers derive taken
-    // cards, local-deck mode and the pick matrix from board, and a deck save
-    // triggered from stale picks would write the previous draft's cards to
-    // this draft's seat.
+    // cards and the pick matrix from board, added cards wait for it before
+    // being reconciled, and a deck save triggered from stale picks would write
+    // the previous draft's cards to this draft's seat.
     useDraftStore.setState({
       board: null,
       liveDraftStatus: null,

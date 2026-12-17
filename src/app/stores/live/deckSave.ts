@@ -363,6 +363,9 @@ export function makeSeatPeek(
     set({
       isPeekingSeat,
       viewingSharedDeck: false,
+      floatedCards: [],
+      floatedCardsSet: new Set<string>(),
+      floatedCardsKey: null,
       deckState: createEmptyDeckState("", 0),
       deckReady: false,
     });

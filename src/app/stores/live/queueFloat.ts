@@ -17,9 +17,13 @@ function mutateFloat(
   cardName: string,
   change: "add" | "remove"
 ): void {
-  const { floatedCards: previous } = get();
+  const { floatedCards: previous, floatedCardsKey, viewingSharedDeck, isPeekingSeat } = get();
   const { activeDraft, selectedSeat } = useDraftStore.getState();
   if (!activeDraft || selectedSeat === null) return;
+  // A peeked seat or a shared deck is not the viewer's to change, and floats
+  // loaded for another draft or seat must not be saved under this one.
+  if (viewingSharedDeck || isPeekingSeat) return;
+  if (floatedCardsKey !== `${activeDraft}:${selectedSeat}`) return;
 
   const next = change === "add" ? [...previous, cardName] : previous.filter((c) => c !== cardName);
 
@@ -74,12 +78,15 @@ export function makeRemoveFloat(set: SetState, get: GetState) {
  * and once every copy is taken by other seats it can never be picked. Both
  * cases remove the float; takenCardNamesSet only contains fully-taken names,
  * so a card with copies still available keeps its float.
+ *
+ * Waits for the selected draft's board: until it arrives, cardStore's taken
+ * cards can still be the previous draft's.
  */
 export function makeReconcileLocalFloats(set: SetState, get: GetState) {
   return (): void => {
-    if (get().viewingSharedDeck) return;
-    const { activeDraft, selectedSeat } = useDraftStore.getState();
-    if (!activeDraft || selectedSeat === null) return;
+    if (get().viewingSharedDeck || get().isPeekingSeat) return;
+    const { activeDraft, selectedSeat, board } = useDraftStore.getState();
+    if (!activeDraft || selectedSeat === null || board === null) return;
     // Floats still belong to a previously viewed seat while a switch is
     // mid-flight — never filter or persist them under the new identity.
     if (get().floatedCardsKey !== `${activeDraft}:${selectedSeat}`) return;

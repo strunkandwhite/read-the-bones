@@ -104,7 +104,6 @@ export function DraftBoardCell({
         padding: 0,
         minWidth: "130px",
         position: "relative",
-        backgroundColor: "transparent",
         backgroundImage: colorTint ?? undefined,
         border: isActive ? "2px dashed #3b82f6" : "1px solid #333",
         animation: isActive ? "pulse-border 1.5s ease-in-out infinite" : undefined,
