@@ -275,16 +275,15 @@ export async function insertSeatToken(
   client: Client,
   draftId: string,
   seat: number,
-  opts: { displayName?: string | null; autoPick?: boolean; queueJson?: string | null } = {}
+  opts: { displayName?: string | null; queueJson?: string | null } = {}
 ): Promise<void> {
   await client.execute({
-    sql: `INSERT INTO seat_tokens (draft_id, seat, token, display_name, auto_pick, queue_json) VALUES (?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO seat_tokens (draft_id, seat, token, display_name, queue_json) VALUES (?, ?, ?, ?, ?)`,
     args: [
       draftId,
       seat,
       `token-${draftId}-${seat}`,
       opts.displayName ?? null,
-      opts.autoPick === false ? 0 : 1,
       opts.queueJson ?? null,
     ],
   });

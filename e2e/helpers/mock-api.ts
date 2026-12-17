@@ -4,9 +4,7 @@ import draftStatsFixture from "../fixtures/draft-stats.json" with { type: "json"
 import syncStatusFixture from "../fixtures/sync-status-active.json" with { type: "json" };
 import liveBoardFixture from "../fixtures/live-board.json" with { type: "json" };
 import liveMeFixture from "../fixtures/live-me.json" with { type: "json" };
-import liveQueueFixture from "../fixtures/live-queue.json" with { type: "json" };
 import liveFloatsFixture from "../fixtures/live-floats.json" with { type: "json" };
-import liveAvailableFixture from "../fixtures/live-available.json" with { type: "json" };
 import deckStateFixture from "../fixtures/deck-state.json" with { type: "json" };
 import seasonFixture from "../fixtures/season.json" with { type: "json" };
 import sharedDeckFixture from "../fixtures/shared-deck.json" with { type: "json" };
@@ -25,13 +23,9 @@ export type MockOverrides = {
   liveBoard?: object;
   standings?: object;
   liveMe?: object;
-  liveQueue?: object;
   liveFloats?: object;
-  liveAvailable?: object;
   deckState?: object;
   sharedDeck?: object;
-  pickResponse?: object;
-  queuePutResponse?: object;
   floatPutResponse?: object;
   floatDeleteResponse?: object;
   deckStatePutResponse?: object;
@@ -144,21 +138,6 @@ export async function createMockContext(
       }),
     );
 
-    await page.route("**/api/drafts/*/queue*", (route) => {
-      if (route.request().method() === "PUT") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(overrides.queuePutResponse ?? { queue: [] }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(overrides.liveQueue ?? liveQueueFixture),
-      });
-    });
-
     await page.route("**/api/drafts/*/float*", (route) => {
       if (route.request().method() === "PUT") {
         return route.fulfill({
@@ -180,22 +159,6 @@ export async function createMockContext(
         body: JSON.stringify(overrides.liveFloats ?? liveFloatsFixture),
       });
     });
-
-    await page.route("**/api/drafts/*/pick*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(overrides.pickResponse ?? { ok: true }),
-      }),
-    );
-
-    await page.route("**/api/drafts/*/available*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(overrides.liveAvailable ?? liveAvailableFixture),
-      }),
-    );
 
     await page.route("**/api/drafts/*/seat-settings*", (route) =>
       route.fulfill({

@@ -4,12 +4,10 @@ import { useEffect, useRef, useCallback, type KeyboardEvent } from "react";
 import { useDraftStore } from "@/app/stores/draftStore";
 import { useLiveStore } from "@/app/stores/liveStore";
 import { useCardStore } from "@/app/stores/cardStore";
-import { useIsAuthed } from "@/app/stores/selectors";
 import { useScrollLock } from "@/app/hooks/useScrollLock";
 import { getNextPick } from "@/core/snakeDraft";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { DraftBoardMatrix } from "./DraftBoardMatrix";
-import { QueuePanel } from "./QueuePanel";
 import { StandingsSection } from "./StandingsSection";
 
 interface DraftBoardModalProps {
@@ -45,17 +43,6 @@ export function DraftBoardModal({
 
   // Live store
   const mySeat = useLiveStore((s) => s.mySeat);
-  const seatToken = useLiveStore((s) => s.seatToken);
-  const autoPick = useLiveStore((s) => s.autoPick);
-  const queue = useLiveStore((s) => s.queue);
-  const isMyTurn = useLiveStore((s) => s.isMyTurn);
-  const pickError = useLiveStore((s) => s.pickError);
-  const submitPick = useLiveStore((s) => s.handlePick);
-  const reorderQueue = useLiveStore((s) => s.reorderQueue);
-  const removeFromQueue = useLiveStore((s) => s.removeFromQueue);
-  const toggleAutoPick = useLiveStore((s) => s.toggleAutoPick);
-
-  const isAuthed = useIsAuthed();
 
   useScrollLock(isOpen);
 
@@ -74,8 +61,6 @@ export function DraftBoardModal({
     },
     [mySeat, patchSeatName]
   );
-
-  const setEntryMode = useLiveStore((s) => s.setEntryMode);
 
   const phase = board?.phase ?? "unknown";
   const badgeColors = PHASE_BADGE_COLORS[phase] ?? { bg: "bg-zinc-700", text: "text-zinc-400" };
@@ -170,10 +155,6 @@ export function DraftBoardModal({
                   nextPickN={nextPick?.pickNumber ?? null}
                   latestPickN={liveDraftStatus?.latestPickN ?? null}
                   onUpdateDisplayName={handleUpdateDisplayName}
-                  handlePick={isAuthed ? submitPick : undefined}
-                  isMyTurn={isAuthed && isMyTurn}
-                  draftId={draftId}
-                  pickError={pickError}
                 />
               </CollapsibleSection>
               <div className="shrink-0">
@@ -188,22 +169,6 @@ export function DraftBoardModal({
                     onMatchReported={() => useDraftStore.getState().refreshNow()}
                   />
                 </CollapsibleSection>
-                {seatToken !== null && board?.phase === "drafting" && (
-                  <CollapsibleSection
-                    title="Pick Queue"
-                    storageKey="draftBoardCollapsed:queue"
-                    className="mt-3"
-                  >
-                    <QueuePanel
-                      queue={queue}
-                      autoPick={autoPick}
-                      onReorder={reorderQueue}
-                      onRemove={removeFromQueue}
-                      onToggleAutoPick={toggleAutoPick}
-                      onSetEntryMode={setEntryMode}
-                    />
-                  </CollapsibleSection>
-                )}
               </div>
             </>
           ) : (

@@ -1,18 +1,7 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { describe, it, expect, afterEach } from "vitest";
+import { render, screen, cleanup } from "@testing-library/react";
 import { DraftBoardCell } from "./DraftBoardCell";
-
-// PickAutocomplete reads availableCardNames from cardStore. Stubbed so the
-// click-to-pick-target tests below can observe whether it actually mounts.
-vi.mock("@/app/stores/cardStore", () => ({
-  useCardStore: (selector: (state: { availableCardNames: string[] }) => unknown) =>
-    selector({ availableCardNames: ["Lightning Bolt", "Counterspell"] }),
-}));
-
-// jsdom does not implement scrollIntoView; PickAutocomplete calls it when its
-// highlighted-option effect runs on mount.
-Element.prototype.scrollIntoView = vi.fn();
 
 describe("DraftBoardCell", () => {
   afterEach(() => {
@@ -103,46 +92,5 @@ describe("DraftBoardCell", () => {
     );
     expect(screen.getByText("Lightning Bolt")).toBeTruthy();
     expect(screen.queryByText("[REDACTED]")).toBeNull();
-  });
-
-  // --- Editability guard ---------------------------------------------------
-
-  it("does not become a click-to-pick target for a redacted cell, even though cardName is null", () => {
-    render(
-      <DraftBoardCell
-        cardName={null}
-        colorIdentity={[]}
-        isRedacted={true}
-        pickN={3}
-        latestPickN={10}
-        isEditable={true}
-        draftId="d1"
-        nextPickN={3}
-      />
-    );
-    const cell = screen.getByText("[REDACTED]").closest("td")!;
-    fireEvent.click(cell);
-    // If the `!showRedacted` guard were missing from handleCellClick, this
-    // click would flip isEditing and mount PickAutocomplete's combobox.
-    expect(screen.queryByRole("combobox")).toBeNull();
-  });
-
-  it("remains a click-to-pick target for an ordinary editable empty cell (control for the guard above)", () => {
-    // Same isEditable/cardName-null shape as the previous test, minus
-    // isRedacted — proves the guard is scoped to redacted cells rather than
-    // having disabled click-to-pick entirely.
-    render(
-      <DraftBoardCell
-        cardName={null}
-        colorIdentity={[]}
-        isRedacted={false}
-        isEditable={true}
-        draftId="d1"
-        nextPickN={3}
-      />
-    );
-    const cell = document.querySelector("td")!;
-    fireEvent.click(cell);
-    expect(screen.getByRole("combobox")).toBeTruthy();
   });
 });

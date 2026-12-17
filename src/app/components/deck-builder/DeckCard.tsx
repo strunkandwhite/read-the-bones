@@ -9,11 +9,9 @@ interface DeckCardProps {
   cardName: string;
   imageUri?: string;
   isFloated: boolean;
-  isQueued: boolean;
   isLast: boolean;
   id: string; // unique drag ID: "zone:column:index:cardName"
   onRemoveFloat?: (cardName: string) => void;
-  onToggleQueue?: (cardName: string) => void;
   pickScore?: number;
   gpwr?: number;
   gpwrCi?: { lower: number; upper: number };
@@ -23,11 +21,9 @@ export function DeckCard({
   cardName,
   imageUri,
   isFloated,
-  isQueued,
   isLast,
   id,
   onRemoveFloat,
-  onToggleQueue,
   pickScore,
   gpwr,
   gpwrCi,
@@ -53,7 +49,7 @@ export function DeckCard({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.3 : isFloated ? 0.35 : isQueued ? 0.7 : 1,
+    opacity: isDragging ? 0.3 : isFloated ? 0.35 : 1,
   };
 
   // Show only the name bar (~28px) for stacked cards, full image for the last card
@@ -67,13 +63,9 @@ export function DeckCard({
       onMouseLeave={() => setShowImage(false)}
       className={`group/card relative overflow-hidden rounded ${
         attributes["aria-disabled"] ? "cursor-default" : "cursor-grab active:cursor-grabbing"
-      } ${
-        isFloated
-          ? "border border-dashed border-zinc-500/70"
-          : isQueued
-            ? "border-2 border-dashed border-orange-500/70"
-            : "border border-zinc-700/50"
-      } ${!isLast ? "h-[28px]" : ""}`}
+      } ${isFloated ? "border border-dashed border-zinc-500/70" : "border border-zinc-700/50"} ${
+        !isLast ? "h-[28px]" : ""
+      }`}
     >
       {imageUri ? (
         <img src={imageUri} alt={cardName} className="block w-full" draggable={false} />
@@ -108,36 +100,6 @@ export function DeckCard({
             aria-hidden="true"
           >
             <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
-        </button>
-      )}
-      {/* Queue toggle for floated cards — top left */}
-      {isFloated && onToggleQueue && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleQueue(cardName);
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          className={`absolute top-0.5 left-0.5 z-10 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full transition-opacity ${
-            isQueued
-              ? "bg-amber-500 text-white opacity-100"
-              : "bg-black/60 text-amber-400 opacity-0 group-hover/card:opacity-100 hover:bg-amber-600 hover:text-white"
-          }`}
-          title={isQueued ? "Remove from queue" : "Add to queue"}
-          aria-label={isQueued ? "Remove from queue" : "Add to queue"}
-        >
-          <svg
-            viewBox="0 0 16 16"
-            fill="currentColor"
-            stroke="none"
-            className="h-2.5 w-2.5"
-            aria-hidden="true"
-          >
-            <rect x="3" y="2.5" width="10" height="1.8" rx="0.4" />
-            <rect x="3.4" y="5.3" width="10" height="1.8" rx="0.4" />
-            <rect x="3.8" y="8.1" width="10" height="1.8" rx="0.4" />
-            <rect x="4.2" y="10.9" width="10" height="1.8" rx="0.4" />
           </svg>
         </button>
       )}

@@ -40,7 +40,6 @@ vi.mock("@/app/stores/liveStore", () => {
     {
       getState: vi.fn(() => ({
         mySeat: null,
-        queuedCardCounts: new Map(),
         floatedCardsSet: new Set(),
       })),
     }
@@ -49,7 +48,7 @@ vi.mock("@/app/stores/liveStore", () => {
 });
 
 vi.mock("@/app/stores/selectors", () => ({
-  useCardStatus: vi.fn(() => ({ status: "none" as const })),
+  useCardStatus: vi.fn(() => "none" as const),
   getImageUrl: vi.fn((name: string | null) =>
     name ? "https://cards.scryfall.io/normal/front/bolt.jpg" : undefined
   ),
@@ -77,7 +76,6 @@ function setupStoreMocks(
     liveDraftPhase?: string | null;
     mySeat?: number | null;
     selectedSeat?: number | null;
-    isMyTurn?: boolean;
     partners?: PartnerEntry[];
     cubeCardNames?: string[];
     bannedCardNames?: string[];
@@ -109,12 +107,6 @@ function setupStoreMocks(
 
   const liveState: Record<string, unknown> = {
     mySeat: overrides.mySeat ?? null,
-    isMyTurn: overrides.isMyTurn ?? false,
-    queue: [],
-    autoPick: false,
-    handlePick: vi.fn(),
-    addToQueue: vi.fn(),
-    removeFromQueue: vi.fn(),
     addFloat: vi.fn(),
     removeFloat: vi.fn(),
   };
@@ -178,12 +170,6 @@ describe("CardStatsModal", () => {
       (selector: (state: Record<string, unknown>) => unknown) =>
         selector({
           mySeat: null,
-          isMyTurn: false,
-          queue: [],
-          autoPick: false,
-          handlePick: vi.fn(),
-          addToQueue: vi.fn(),
-          removeFromQueue: vi.fn(),
           addFloat: vi.fn(),
           removeFloat: vi.fn(),
         })
@@ -192,9 +178,9 @@ describe("CardStatsModal", () => {
     expect(container.children.length).toBe(0);
   });
 
-  it("shows action buttons during live draft when it is user's turn", async () => {
+  it("shows the Float button during a live draft when signed in", async () => {
     const { useCardStatus, useIsAuthed } = await import("@/app/stores/selectors");
-    (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue({ status: "none" });
+    (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue("none");
     (useIsAuthed as ReturnType<typeof vi.fn>).mockReturnValue(true);
 
     setupStoreMocks({
@@ -202,29 +188,25 @@ describe("CardStatsModal", () => {
       liveDraftPhase: "drafting",
       mySeat: 1,
       selectedSeat: 1,
-      isMyTurn: true,
     });
     render(<CardStatsModal />);
-    expect(screen.getByText("Hold to Pick")).toBeTruthy();
-    expect(screen.getByText("Queue")).toBeTruthy();
     expect(screen.getByText("Float")).toBeTruthy();
   });
 
   it("shows no action buttons for historical drafts", () => {
     render(<CardStatsModal />);
-    expect(screen.queryByText("Hold to Pick")).toBeNull();
-    expect(screen.queryByText("Queue")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Float" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
   });
 
   describe("action button interactions", () => {
-    async function setupWithActions() {
+    async function setupWithActions(status: "none" | "floated" | "picked" | "taken" = "none") {
       const { useCardStatus, useIsAuthed } = await import("@/app/stores/selectors");
-      (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue({ status: "none" });
+      (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue(status);
       (useIsAuthed as ReturnType<typeof vi.fn>).mockReturnValue(true);
 
-      const addToQueue = vi.fn();
       const addFloat = vi.fn();
-      const handlePick = vi.fn().mockResolvedValue(undefined);
+      const removeFloat = vi.fn();
       const clearSelectedCard = vi.fn();
 
       (useCardStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
@@ -247,28 +229,12 @@ describe("CardStatsModal", () => {
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             mySeat: 1,
-            isMyTurn: true,
-            queue: [],
-            autoPick: false,
-            handlePick,
-            addToQueue,
-            removeFromQueue: vi.fn(),
             addFloat,
-            removeFloat: vi.fn(),
+            removeFloat,
           })
       );
-      return { addToQueue, addFloat, handlePick, clearSelectedCard };
+      return { addFloat, removeFloat, clearSelectedCard };
     }
-
-    it("clicking Queue button calls addToQueue with the selected card", async () => {
-      const { addToQueue } = await setupWithActions();
-      render(<CardStatsModal />);
-
-      const queueBtn = screen.getByText("Queue");
-      fireEvent.click(queueBtn);
-
-      expect(addToQueue).toHaveBeenCalledWith("Lightning Bolt");
-    });
 
     it("clicking Float button calls addFloat with the selected card", async () => {
       const { addFloat } = await setupWithActions();
@@ -280,22 +246,48 @@ describe("CardStatsModal", () => {
       expect(addFloat).toHaveBeenCalledWith("Lightning Bolt");
     });
 
-    it("clicking Queue disables buttons (actionPending) for at least ACTION_PENDING_MIN_MS", async () => {
+    it("clicking Unfloat on a floated card calls removeFloat with the selected card", async () => {
+      const { removeFloat } = await setupWithActions("floated");
+      render(<CardStatsModal />);
+
+      expect(screen.queryByText("Float")).toBeNull();
+      fireEvent.click(screen.getByText("Unfloat"));
+
+      expect(removeFloat).toHaveBeenCalledWith("Lightning Bolt");
+    });
+
+    it("shows no action button for a card the seat already picked, even with copies left", async () => {
+      await setupWithActions("picked");
+      render(<CardStatsModal />);
+
+      expect(screen.queryByRole("button", { name: "Float" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Unfloat" })).toBeNull();
+    });
+
+    it("shows no action button for a card whose every copy is taken", async () => {
+      await setupWithActions("taken");
+      render(<CardStatsModal />);
+
+      expect(screen.queryByRole("button", { name: "Float" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Unfloat" })).toBeNull();
+    });
+
+    it("clicking Float disables the button (actionPending) for at least ACTION_PENDING_MIN_MS", async () => {
       vi.useFakeTimers();
       await setupWithActions();
       render(<CardStatsModal />);
 
-      const queueBtn = screen.getByText("Queue") as HTMLButtonElement;
-      expect(queueBtn.disabled).toBe(false);
+      const floatBtn = screen.getByText("Float") as HTMLButtonElement;
+      expect(floatBtn.disabled).toBe(false);
 
       await act(async () => {
-        fireEvent.click(queueBtn);
+        fireEvent.click(floatBtn);
         // Flush promises — actionPending is set synchronously
         await Promise.resolve();
       });
 
       // Immediately after click — the button should be disabled (actionPending)
-      expect((screen.getByText("Queue") as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByText("Float") as HTMLButtonElement).disabled).toBe(true);
 
       // After timer fires, actionPending clears
       await act(async () => {
@@ -304,6 +296,35 @@ describe("CardStatsModal", () => {
       });
 
       vi.useRealTimers();
+    });
+  });
+
+  describe("local deck mode", () => {
+    async function setupLocalDeckMode(status: "none" | "floated") {
+      const { useCardStatus, useIsAuthed, useLocalDeckMode } =
+        await import("@/app/stores/selectors");
+      (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue(status);
+      (useIsAuthed as ReturnType<typeof vi.fn>).mockReturnValue(false);
+      (useLocalDeckMode as ReturnType<typeof vi.fn>).mockReturnValue(true);
+      setupStoreMocks({ activeDraft: "sheet-draft", liveDraftPhase: "complete", selectedSeat: 2 });
+    }
+
+    afterEach(async () => {
+      const { useLocalDeckMode } = await import("@/app/stores/selectors");
+      (useLocalDeckMode as ReturnType<typeof vi.fn>).mockReturnValue(false);
+    });
+
+    it("labels the add button Add to Deck Builder", async () => {
+      await setupLocalDeckMode("none");
+      render(<CardStatsModal />);
+      expect(screen.getByRole("button", { name: "Add to Deck Builder" })).toBeTruthy();
+    });
+
+    it("labels the remove button Remove from Deck Builder", async () => {
+      await setupLocalDeckMode("floated");
+      render(<CardStatsModal />);
+      expect(screen.getByRole("button", { name: "Remove from Deck Builder" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
     });
   });
 
@@ -330,12 +351,6 @@ describe("CardStatsModal", () => {
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             mySeat: null,
-            isMyTurn: false,
-            queue: [],
-            autoPick: false,
-            handlePick: vi.fn(),
-            addToQueue: vi.fn(),
-            removeFromQueue: vi.fn(),
             addFloat: vi.fn(),
             removeFloat: vi.fn(),
           })
@@ -370,12 +385,6 @@ describe("CardStatsModal", () => {
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             mySeat: null,
-            isMyTurn: false,
-            queue: [],
-            autoPick: false,
-            handlePick: vi.fn(),
-            addToQueue: vi.fn(),
-            removeFromQueue: vi.fn(),
             addFloat: vi.fn(),
             removeFloat: vi.fn(),
           })
@@ -413,12 +422,6 @@ describe("CardStatsModal", () => {
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             mySeat: null,
-            isMyTurn: false,
-            queue: [],
-            autoPick: false,
-            handlePick: vi.fn(),
-            addToQueue: vi.fn(),
-            removeFromQueue: vi.fn(),
             addFloat: vi.fn(),
             removeFloat: vi.fn(),
           })

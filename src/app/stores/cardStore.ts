@@ -180,9 +180,6 @@ interface CardStoreState {
   displayCards: EnrichedCardStats[];
   searchFilteredCards: EnrichedCardStats[];
   availableCount: number;
-  // Sorted list of card names available for picking (cube minus taken minus banned).
-  // Used by PickAutocomplete instead of fetching /api/available per pick.
-  availableCardNames: string[];
   drafts: DraftListItem[];
 
   // Card stats modal state
@@ -332,9 +329,8 @@ function recompute() {
     searchFilteredCards = displayCards;
   }
 
-  // availableCount + availableCardNames (cube minus taken minus banned)
+  // availableCount (cube minus taken minus banned)
   let availableCount = 0;
-  let availableCardNames: string[] = [];
   if (activeDraft && takenCardNamesSet) {
     const bannedSet = new Set(cardData.bannedCardNames ?? []);
     const availableCards = cardData.cards.filter((c) => {
@@ -344,7 +340,6 @@ function recompute() {
       return frontFace ? !bannedSet.has(frontFace) : true;
     });
     availableCount = availableCards.length;
-    availableCardNames = availableCards.map((c) => c.cardName).sort();
   }
 
   // drafts
@@ -368,7 +363,6 @@ function recompute() {
     displayCards,
     searchFilteredCards,
     availableCount,
-    availableCardNames,
     drafts,
   });
 }
@@ -411,7 +405,6 @@ export const useCardStore = create<CardStoreState>()(
     displayCards: [],
     searchFilteredCards: [],
     availableCount: 0,
-    availableCardNames: [],
     drafts: [],
 
     // Actions

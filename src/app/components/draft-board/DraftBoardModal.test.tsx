@@ -25,9 +25,6 @@ vi.mock("./DraftBoardMatrix", () => ({
 vi.mock("./StandingsSection", () => ({
   StandingsSection: () => <div data-testid="standings" />,
 }));
-vi.mock("./QueuePanel", () => ({
-  QueuePanel: () => <div data-testid="queue-panel" />,
-}));
 
 afterEach(() => {
   cleanup();

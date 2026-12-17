@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClient } from "@/core/db/client";
 import { authenticateSeat } from "@/core/tokenAuth";
-import { updateAutoPick, updateDisplayName, getSeatSettings } from "@/core/db/queries/seatTokens";
+import { updateDisplayName } from "@/core/db/queries/seatTokens";
 import { withApiErrors } from "@/app/api/_lib/withApiErrors";
 
 export const PUT = withApiErrors(
   async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id: draftId } = await params;
     const client = await getClient();
-    const { seat } = await authenticateSeat(client, request, draftId);
+    const { seat, displayName: currentName } = await authenticateSeat(client, request, draftId);
 
     const body = await request.json();
 
@@ -31,23 +31,13 @@ export const PUT = withApiErrors(
       );
     }
 
-    if (body.auto_pick !== undefined) {
-      if (typeof body.auto_pick !== "boolean") {
-        return NextResponse.json({ error: "auto_pick must be a boolean" }, { status: 400 });
-      }
-      await updateAutoPick(client, draftId, seat, body.auto_pick);
-    }
-    if (body.display_name !== undefined) {
-      await updateDisplayName(client, draftId, seat, body.display_name || null);
+    if (body.display_name === undefined) {
+      return NextResponse.json({ seat, displayName: currentName });
     }
 
-    const settings = await getSeatSettings(client, draftId, seat);
-
-    return NextResponse.json({
-      seat,
-      autoPick: settings!.autoPick,
-      displayName: settings!.displayName,
-    });
+    const displayName: string | null = body.display_name || null;
+    await updateDisplayName(client, draftId, seat, displayName);
+    return NextResponse.json({ seat, displayName });
   },
   "[/api/drafts/[id]/seat-settings] Error:"
 );

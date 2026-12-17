@@ -8,6 +8,7 @@ import {
   deleteDomainData,
 } from "../batch";
 import type { MatchResult } from "../../../parseSheetRows";
+import { createMemDb } from "../../__tests__/testDb";
 
 function mockClient() {
   return {
@@ -35,6 +36,18 @@ describe("batchInsertPicks", () => {
     const client = mockClient();
     await batchInsertPicks(client as any, []);
     expect(client.batch).not.toHaveBeenCalled();
+  });
+
+  it("stamps source=sheet and a non-null created_at", async () => {
+    const client = await createMemDb();
+    await batchInsertPicks(client, [{ draftId: "d1", pickN: 1, seat: 1, cardId: 1 }]);
+    const r = await client.execute({
+      sql: `SELECT source, created_at FROM pick_events WHERE draft_id = ? AND pick_n = ?`,
+      args: ["d1", 1],
+    });
+    expect(r.rows.length).toBe(1);
+    expect(r.rows[0].source).toBe("sheet");
+    expect(r.rows[0].created_at).not.toBeNull();
   });
 });
 

@@ -190,7 +190,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   // (not filteredData) so virtualized rows always have a status even before filtering.
   const allCardNames = useMemo(() => cards.map((c) => c.cardName), [cards]);
 
-  // Single subscription for all card statuses — subscribes to queue/float/taken inputs
+  // Single subscription for all card statuses — subscribes to float/pick/taken inputs
   // so status icons update reactively without depending on parent re-renders.
   const cardStatusMap = useCardStatuses(allCardNames);
 
@@ -237,7 +237,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
         header: "Card",
         size: 260,
         cell: ({ row }) => {
-          const cs = cardStatusMapRef.current?.get(row.original.cardName);
+          const status = cardStatusMapRef.current?.get(row.original.cardName) ?? "none";
           return (
             <CardNameCell
               card={row.original}
@@ -248,8 +248,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
                     (takenCardCountsRef.current.get(row.original.cardName) ?? 0)
                   : undefined
               }
-              cardStatus={cs?.status === "taken" ? "none" : (cs?.status ?? "none")}
-              queuePosition={cs?.queuePosition}
+              cardStatus={status === "taken" ? "none" : status}
             />
           );
         },

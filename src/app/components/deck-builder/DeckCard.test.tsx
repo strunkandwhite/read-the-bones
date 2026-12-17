@@ -16,7 +16,6 @@ function renderDeckCard(props: Partial<React.ComponentProps<typeof DeckCard>> = 
           cardName="Lightning Bolt"
           imageUri="https://example.test/bolt.jpg"
           isFloated={false}
-          isQueued={false}
           isLast
           {...props}
         />

@@ -64,19 +64,19 @@ describe("CollapsibleSection", () => {
 
   it("restores the persisted collapsed state on remount", () => {
     const first = render(
-      <CollapsibleSection title="Pick Queue" storageKey="test:queue">
-        <div>Queue body</div>
+      <CollapsibleSection title="Standings" storageKey="test:results">
+        <div>Results body</div>
       </CollapsibleSection>
     );
-    fireEvent.click(screen.getByRole("button", { name: "Pick Queue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Standings" }));
     first.unmount();
 
     render(
-      <CollapsibleSection title="Pick Queue" storageKey="test:queue">
-        <div>Queue body</div>
+      <CollapsibleSection title="Standings" storageKey="test:results">
+        <div>Results body</div>
       </CollapsibleSection>
     );
-    expect(bodyWrapper("Queue body").hidden).toBe(true);
+    expect(bodyWrapper("Results body").hidden).toBe(true);
   });
 
   it("tracks collapse state independently per storage key", () => {
@@ -85,14 +85,14 @@ describe("CollapsibleSection", () => {
         <CollapsibleSection title="Draft Grid" storageKey="test:grid">
           <div>Grid body</div>
         </CollapsibleSection>
-        <CollapsibleSection title="Pick Queue" storageKey="test:queue">
-          <div>Queue body</div>
+        <CollapsibleSection title="Standings" storageKey="test:results">
+          <div>Results body</div>
         </CollapsibleSection>
       </>
     );
     fireEvent.click(screen.getByRole("button", { name: "Draft Grid" }));
     expect(bodyWrapper("Grid body").hidden).toBe(true);
-    expect(bodyWrapper("Queue body").hidden).toBe(false);
+    expect(bodyWrapper("Results body").hidden).toBe(false);
   });
 
   it("applies expandedClassName only while expanded", () => {

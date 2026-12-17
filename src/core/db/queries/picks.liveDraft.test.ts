@@ -188,17 +188,13 @@ describe("getPicksWithCardDetails", () => {
 
 // Seeds a draft that exercises all four inputs to the sig at once: a pick
 // history (latestPickN), phase + a match (phase|matchCount), multiple named
-// seats (seatNamesCsv), and a queue/float/auto_pick state for seat 3 (the
-// per-seat marker).
+// seats (seatNamesCsv), and a float for seat 3 (the per-seat marker).
 async function seedLiveDraftForSig(): Promise<Client> {
   const db = await createMemDb();
   await insertDraft(db, "d1", { phase: "drafting" });
   await insertSeatToken(db, "d1", 1, { displayName: "Alice" });
   await insertSeatToken(db, "d1", 2, { displayName: "Bob" });
-  await insertSeatToken(db, "d1", 3, {
-    displayName: "Carol",
-    queueJson: JSON.stringify([{ mode: "pause", cards: ["Bolt"] }]),
-  });
+  await insertSeatToken(db, "d1", 3, { displayName: "Carol" });
   await insertMatch(db, "d1", 1, 2, 2, 1);
   for (let pickN = 1; pickN <= 5; pickN++) {
     await insertPickEvent(db, "d1", pickN, ((pickN - 1) % 3) + 1, 100 + pickN);
@@ -246,37 +242,17 @@ describe("getLiveStateSig", () => {
     expect(result.sig).toBe("drafting|0|Alice:Bob:");
   });
 
-  it("appends a per-seat freshness marker that changes on queue and float changes", async () => {
+  it("appends a per-seat freshness marker that changes on float changes", async () => {
     const db = await createMemDb();
     await insertDraft(db, "draft-1", { phase: "drafting" });
-    const queueJson = JSON.stringify([{ mode: "pause", cards: ["Bolt"] }]);
-    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice", queueJson });
+    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice" });
 
     const before = await getLiveStateSig(db, "draft-1", 1);
-    expect(before.sig).toBe(`drafting|0|Alice~${queueJson.length}:0:1`);
+    expect(before.sig).toBe("drafting|0|Alice~0");
 
     await insertFloatedCard(db, "draft-1", 1, "Counterspell");
     const after = await getLiveStateSig(db, "draft-1", 1);
-    expect(after.sig).toBe(`drafting|0|Alice~${queueJson.length}:1:1`);
-    expect(after.sig).not.toBe(before.sig);
-  });
-
-  it("changes the per-seat marker when auto-pick is disabled server-side", async () => {
-    const db = await createMemDb();
-    await insertDraft(db, "draft-1", { phase: "drafting" });
-    const queueJson = JSON.stringify([{ mode: "pause", cards: ["Bolt"] }]);
-    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice", queueJson });
-
-    const before = await getLiveStateSig(db, "draft-1", 1);
-
-    // A walk-time pause disables auto-pick without making a pick or touching the
-    // queue — the sig must still move, or an idle client never learns about it.
-    await db.execute({
-      sql: "UPDATE seat_tokens SET auto_pick = 0 WHERE draft_id = ? AND seat = ?",
-      args: ["draft-1", 1],
-    });
-
-    const after = await getLiveStateSig(db, "draft-1", 1);
+    expect(after.sig).toBe("drafting|0|Alice~1");
     expect(after.sig).not.toBe(before.sig);
   });
 
@@ -285,7 +261,7 @@ describe("getLiveStateSig", () => {
     const sig = await getLiveStateSig(client, "d1", 3);
     expect(sig).toEqual(await getLiveStateSig(client, "d1", 3));
     // Pin the literal so a reordering that changes composition is caught.
-    expect(sig.sig).toMatchInlineSnapshot(`"drafting|1|Alice:Bob:Carol~35:1:1"`);
+    expect(sig.sig).toMatchInlineSnapshot(`"drafting|1|Alice:Bob:Carol~1"`);
   });
 
   it("produces distinct sigs for phase, match-count, and seat-name changes", async () => {

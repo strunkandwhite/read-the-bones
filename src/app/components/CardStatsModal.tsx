@@ -8,7 +8,6 @@ import { useCardStatus, getImageUrl, useIsAuthed, useLocalDeckMode } from "@/app
 import { isLocalClient } from "@/core/isLocal";
 import { colorPairBg } from "@/core/manaColors";
 import type { CardStatsData } from "@/app/stores/cardStore";
-import { HoldToPickButton } from "./HoldToPickButton";
 import { DistributionHistogram } from "./DistributionHistogram";
 import { Sparkline } from "./Sparkline";
 import { ColorPills } from "./ManaSymbols";
@@ -19,7 +18,7 @@ import { ciMarginPct } from "@/core/wilsonInterval";
 import { cardNameKey } from "@/core/cardNames";
 import type { PartnerEntry } from "@/core/partners";
 
-// Minimum duration (ms) to show the disabled state after a queue/pick/float action,
+// Minimum duration (ms) to show the disabled state after an add or remove,
 // so the UI change is perceptible even if the server responds instantly.
 const ACTION_PENDING_MIN_MS = 600;
 
@@ -40,12 +39,6 @@ export function CardStatsModal() {
   const boardPhase = board?.phase;
 
   // Live store
-  const isMyTurn = useLiveStore((s) => s.isMyTurn);
-  const queue = useLiveStore((s) => s.queue);
-  const autoPick = useLiveStore((s) => s.autoPick);
-  const submitPick = useLiveStore((s) => s.handlePick);
-  const addToQueue = useLiveStore((s) => s.addToQueue);
-  const removeFromQueue = useLiveStore((s) => s.removeFromQueue);
   const addFloat = useLiveStore((s) => s.addFloat);
   const removeFloat = useLiveStore((s) => s.removeFloat);
 
@@ -65,14 +58,9 @@ export function CardStatsModal() {
 
   const scryfallImageUrl = useMemo(() => getImageUrl(selectedCard), [selectedCard]);
 
-  // useCardStatus subscribes to all actual inputs of getCardStatus (queue, float, taken,
-  // seat, cardData) so this result updates reactively without a hand-mirrored dep list.
-  const cardStatusResult = useCardStatus(selectedCard ?? null);
-
-  const cardStatus: CardStatus = cardStatusResult.status;
-  const queuePosition = cardStatusResult.queuePosition;
-  const queuedCount = cardStatusResult.queuedCount;
-  const remainingCopies = cardStatusResult.remainingCopies;
+  // useCardStatus subscribes to all actual inputs of getCardStatus (float, pick, taken,
+  // seat) so this result updates reactively without a hand-mirrored dep list.
+  const cardStatus: CardStatus = useCardStatus(selectedCard ?? null);
 
   // Disable buttons briefly after any action to prevent double-clicks.
   // Re-enables after the server confirms (cardStatus changes) or 600ms, whichever is later.
@@ -86,7 +74,7 @@ export function CardStatsModal() {
       setActionPending(false);
       minimumElapsedRef.current = false;
     }
-  }, [cardStatus, queuePosition]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cardStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setActionPending(false); // eslint-disable-line react-hooks/set-state-in-effect -- resetting UI state when selected card changes
@@ -104,25 +92,6 @@ export function CardStatsModal() {
       setActionPending(false);
     }, ACTION_PENDING_MIN_MS);
   }, []);
-
-  const handlePick = useCallback(async () => {
-    if (!selectedCard) return;
-    startAction();
-    await submitPick(selectedCard);
-    clearSelectedCard();
-  }, [selectedCard, submitPick, clearSelectedCard, startAction]);
-
-  const handleQueue = useCallback(() => {
-    if (!selectedCard) return;
-    startAction();
-    addToQueue(selectedCard);
-  }, [selectedCard, addToQueue, startAction]);
-
-  const handleUnqueue = useCallback(() => {
-    if (!selectedCard) return;
-    startAction();
-    removeFromQueue(selectedCard);
-  }, [selectedCard, removeFromQueue, startAction]);
 
   const handleFloat = useCallback(() => {
     if (!selectedCard) return;
@@ -148,16 +117,7 @@ export function CardStatsModal() {
 
   if (!isOpen || !selectedCard) return null;
 
-  // Determine which action buttons to show
-  // For multi-copy cards the player already owns, allow actions if copies remain
-  const pickedButCopiesRemain = cardStatus === "picked" && (remainingCopies ?? 0) > 0;
-  const showActions =
-    (isLiveDraft || localDeckMode) &&
-    cardStatus !== "taken" &&
-    (cardStatus !== "picked" || pickedButCopiesRemain);
-
-  // Whether queue button should be available
-  const canQueue = isAuthed && !(isMyTurn && queue.length === 0 && autoPick);
+  const canFloat = (isLiveDraft && isAuthed) || localDeckMode;
 
   return (
     <div
@@ -191,21 +151,14 @@ export function CardStatsModal() {
                 className="mx-auto w-[180px] rounded-lg sm:w-[220px]"
               />
             )}
-            {showActions && (
+            {canFloat && (cardStatus === "none" || cardStatus === "floated") && (
               <div className="mt-3 flex flex-col gap-2">
-                <ActionButtons
-                  cardStatus={cardStatus}
-                  isMyTurn={isAuthed && isMyTurn}
-                  queuePosition={queuePosition}
-                  queuedCount={queuedCount}
-                  remainingCopies={remainingCopies}
+                <FloatButton
+                  isFloated={cardStatus === "floated"}
                   disabled={actionPending}
                   localDeckMode={localDeckMode}
-                  onPick={isAuthed ? handlePick : undefined}
-                  onQueue={canQueue ? handleQueue : undefined}
-                  onUnqueue={isAuthed ? handleUnqueue : undefined}
-                  onFloat={isAuthed || localDeckMode ? handleFloat : undefined}
-                  onUnfloat={isAuthed || localDeckMode ? handleUnfloat : undefined}
+                  onFloat={handleFloat}
+                  onUnfloat={handleUnfloat}
                 />
               </div>
             )}
@@ -432,181 +385,47 @@ function StatRow({
   );
 }
 
-// --- Action buttons per card state ---
+// --- Float button ---
 
-// Queueing a card clears its float, and unqueueing restores it (see
-// addToQueue / removeFromQueue in stores/live/queueFloat.ts), which is why the
-// unqueue copy promises the card stays in your floats.
-const QUEUE_TOOLTIP = "Auto-pick takes this on your turn, in queue order. Private to you.";
-const UNQUEUE_TOOLTIP = "Take this off your queue. It stays in your floats.";
-const FLOAT_TOOLTIP =
-  "Private shortlist; won't be picked for you, but shows up in your deck builder.";
+const FLOAT_TOOLTIP = "Private shortlist that shows up in your deck builder.";
 const UNFLOAT_TOOLTIP = "Drop this from your shortlist.";
 const ADD_TO_DECK_BUILDER_TOOLTIP =
   "Track this in your deck builder as a card you're hoping to get.";
 const REMOVE_FROM_DECK_BUILDER_TOOLTIP = "Stop tracking this card.";
 
-interface ActionButtonsProps {
-  cardStatus?: CardStatus;
-  isMyTurn?: boolean;
-  queuePosition?: number;
-  queuedCount?: number;
-  remainingCopies?: number;
-  disabled?: boolean;
-  localDeckMode?: boolean;
-  onPick?: () => void;
-  onQueue?: () => void;
-  onUnqueue?: () => void;
-  onFloat?: () => void;
-  onUnfloat?: () => void;
+interface FloatButtonProps {
+  isFloated: boolean;
+  disabled: boolean;
+  localDeckMode: boolean;
+  onFloat: () => void;
+  onUnfloat: () => void;
 }
 
-function ActionButtons(props: ActionButtonsProps) {
-  const { cardStatus, isMyTurn, disabled } = props;
+/** Add when the card is not floated, Remove when it is. */
+function FloatButton({ isFloated, disabled, localDeckMode, onFloat, onUnfloat }: FloatButtonProps) {
+  const label = isFloated
+    ? localDeckMode
+      ? "Remove from Deck Builder"
+      : "Unfloat"
+    : localDeckMode
+      ? "Add to Deck Builder"
+      : "Float";
+  const tooltip = isFloated
+    ? localDeckMode
+      ? REMOVE_FROM_DECK_BUILDER_TOOLTIP
+      : UNFLOAT_TOOLTIP
+    : localDeckMode
+      ? ADD_TO_DECK_BUILDER_TOOLTIP
+      : FLOAT_TOOLTIP;
 
-  const queueBtn =
-    "w-full cursor-pointer rounded-lg bg-amber-700 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-600 disabled:opacity-40 disabled:cursor-not-allowed";
-  const secondaryBtn =
-    "w-full cursor-pointer rounded-lg bg-zinc-700 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-600 disabled:opacity-40 disabled:cursor-not-allowed";
-
-  const floatLabel = props.localDeckMode ? "Add to Deck Builder" : "Float";
-  const unfloatLabel = props.localDeckMode ? "Remove from Deck Builder" : "Unfloat";
-  const floatTooltip = props.localDeckMode ? ADD_TO_DECK_BUILDER_TOOLTIP : FLOAT_TOOLTIP;
-  const unfloatTooltip = props.localDeckMode ? REMOVE_FROM_DECK_BUILDER_TOOLTIP : UNFLOAT_TOOLTIP;
-
-  switch (cardStatus) {
-    case "none":
-      return (
-        <>
-          {isMyTurn && props.onPick && (
-            <HoldToPickButton onPick={props.onPick} disabled={disabled} />
-          )}
-          {props.onQueue && (
-            <button
-              className={queueBtn}
-              onClick={props.onQueue}
-              disabled={disabled}
-              title={QUEUE_TOOLTIP}
-            >
-              Queue
-            </button>
-          )}
-          {props.onFloat && (
-            <button
-              className={secondaryBtn}
-              onClick={props.onFloat}
-              disabled={disabled}
-              title={floatTooltip}
-            >
-              {floatLabel}
-            </button>
-          )}
-        </>
-      );
-
-    case "queued": {
-      const canQueueMore =
-        props.onQueue &&
-        props.queuedCount != null &&
-        props.remainingCopies != null &&
-        props.queuedCount < props.remainingCopies;
-      const countLabel =
-        props.queuedCount != null && props.remainingCopies != null
-          ? ` · ${props.queuedCount}/${props.remainingCopies} queued`
-          : "";
-      return (
-        <>
-          {isMyTurn && props.onPick && (
-            <HoldToPickButton onPick={props.onPick} disabled={disabled} />
-          )}
-          {canQueueMore && (
-            <button
-              className={queueBtn}
-              onClick={props.onQueue}
-              disabled={disabled}
-              title={QUEUE_TOOLTIP}
-            >
-              Queue
-            </button>
-          )}
-          {props.onUnqueue && (
-            <button
-              className={secondaryBtn}
-              onClick={props.onUnqueue}
-              disabled={disabled}
-              title={UNQUEUE_TOOLTIP}
-            >
-              Unqueue{props.queuePosition != null ? ` (#${props.queuePosition})` : ""}
-              {countLabel}
-            </button>
-          )}
-        </>
-      );
-    }
-
-    case "floated":
-      return (
-        <>
-          {isMyTurn && props.onPick && (
-            <HoldToPickButton onPick={props.onPick} disabled={disabled} />
-          )}
-          {props.onQueue && (
-            <button
-              className={queueBtn}
-              onClick={props.onQueue}
-              disabled={disabled}
-              title={QUEUE_TOOLTIP}
-            >
-              Queue
-            </button>
-          )}
-          {props.onUnfloat && (
-            <button
-              className={secondaryBtn}
-              onClick={props.onUnfloat}
-              disabled={disabled}
-              title={unfloatTooltip}
-            >
-              {unfloatLabel}
-            </button>
-          )}
-        </>
-      );
-
-    case "picked":
-      // Multi-copy card — you have one but copies remain; allow pick/queue/float for additional copies
-      if ((props.remainingCopies ?? 0) > 0) {
-        return (
-          <>
-            {isMyTurn && props.onPick && (
-              <HoldToPickButton onPick={props.onPick} disabled={disabled} />
-            )}
-            {props.onQueue && (
-              <button
-                className={queueBtn}
-                onClick={props.onQueue}
-                disabled={disabled}
-                title={QUEUE_TOOLTIP}
-              >
-                Queue
-              </button>
-            )}
-            {props.onFloat && (
-              <button
-                className={secondaryBtn}
-                onClick={props.onFloat}
-                disabled={disabled}
-                title={floatTooltip}
-              >
-                {floatLabel}
-              </button>
-            )}
-          </>
-        );
-      }
-      return null;
-
-    default:
-      return null;
-  }
+  return (
+    <button
+      className="w-full cursor-pointer rounded-lg bg-zinc-700 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+      onClick={isFloated ? onUnfloat : onFloat}
+      disabled={disabled}
+      title={tooltip}
+    >
+      {label}
+    </button>
+  );
 }

@@ -1,43 +1,49 @@
 import { describe, it, expect } from "vitest";
 import { computeMyDeckCardNames } from "./computeMyDeckCardNames";
 
-const base = { picks: ["Sol Ring"], floatedCards: ["Sylvan Library"], queue: [] };
-
-describe("computeMyDeckCardNames — local deck mode", () => {
-  it("includes floats in local deck mode without auth", () => {
-    const result = computeMyDeckCardNames({ ...base, isAuthed: false, localDeckMode: true });
-    expect(result).toEqual(["Sol Ring", "Sylvan Library"]);
-  });
-
-  it("excludes floats when neither authed nor local mode", () => {
-    const result = computeMyDeckCardNames({ ...base, isAuthed: false, localDeckMode: false });
-    expect(result).toEqual(["Sol Ring"]);
-  });
-
-  it("still includes floats when authed (live path unchanged)", () => {
-    const result = computeMyDeckCardNames({ ...base, isAuthed: true, localDeckMode: false });
-    expect(result).toEqual(["Sol Ring", "Sylvan Library"]);
-  });
-
-  it("never includes queued cards in local mode alone", () => {
+describe("computeMyDeckCardNames", () => {
+  it("returns picks followed by floats", () => {
     const result = computeMyDeckCardNames({
-      picks: [],
-      isAuthed: false,
-      localDeckMode: true,
-      floatedCards: [],
-      queue: [{ mode: "pause", cards: [{ cardId: 1, cardName: "Land Tax" }] }],
+      picks: ["Sol Ring"],
+      showFloats: true,
+      floatedCards: ["Sylvan Library"],
     });
-    expect(result).toEqual([]);
+    expect(result).toEqual(["Sol Ring", "Sylvan Library"]);
   });
 
-  it("dedupes floats against picks", () => {
+  it("keeps duplicate picks of a multi-copy card", () => {
+    const result = computeMyDeckCardNames({
+      picks: ["Island", "Sol Ring", "Island"],
+      showFloats: true,
+      floatedCards: [],
+    });
+    expect(result).toEqual(["Island", "Sol Ring", "Island"]);
+  });
+
+  it("drops a float that is already picked", () => {
     const result = computeMyDeckCardNames({
       picks: ["Sylvan Library"],
-      isAuthed: false,
-      localDeckMode: true,
-      floatedCards: ["Sylvan Library"],
-      queue: [],
+      showFloats: true,
+      floatedCards: ["Sylvan Library", "Land Tax"],
     });
-    expect(result).toEqual(["Sylvan Library"]);
+    expect(result).toEqual(["Sylvan Library", "Land Tax"]);
+  });
+
+  it("lists a duplicated float once", () => {
+    const result = computeMyDeckCardNames({
+      picks: [],
+      showFloats: true,
+      floatedCards: ["Land Tax", "Land Tax"],
+    });
+    expect(result).toEqual(["Land Tax"]);
+  });
+
+  it("returns picks only when floats are hidden", () => {
+    const result = computeMyDeckCardNames({
+      picks: ["Sol Ring", "Sol Ring"],
+      showFloats: false,
+      floatedCards: ["Sylvan Library"],
+    });
+    expect(result).toEqual(["Sol Ring", "Sol Ring"]);
   });
 });

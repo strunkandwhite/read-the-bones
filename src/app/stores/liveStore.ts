@@ -7,34 +7,14 @@ import { createEmptyDeckState, type DeckAction } from "@/core/deckBuilder";
 import type { DeckState } from "@/core/types";
 
 // Action modules
+import { makeHydrateToken, makeFetchMySeat, makeUpdateDisplayName } from "./live/auth";
 import {
-  makeHydrateToken,
-  makeFetchMySeat,
-  makeToggleAutoPick,
-  makeUpdateDisplayName,
-  makeRefreshSettings,
-} from "./live/auth";
-import {
-  deriveQueuedCardCounts,
-  parseServerQueue,
-  makeFetchQueue,
-  makeAddToQueue,
-  makeRemoveFromQueue,
-  makeReorderQueue,
-  makeSetEntryMode,
   makeFetchFloatedCards,
   makeAddFloat,
   makeRemoveFloat,
   makeReconcileLocalFloats,
 } from "./live/queueFloat";
-import {
-  makeRecomputePicking,
-  makeHandlePick,
-  makeSetPickError,
-  makeReportMatch,
-  makeDeleteMatch,
-  type MatchReportParams,
-} from "./live/picking";
+import { makeReportMatch, makeDeleteMatch, type MatchReportParams } from "./live/picking";
 import {
   resetDeckSaveState,
   getEnteringSharedView,
@@ -56,28 +36,11 @@ export type { DeckAction, MatchReportParams };
 // Types
 // ---------------------------------------------------------------------------
 
-export interface QueueCard {
-  cardId: number;
-  cardName: string;
-}
-
-export interface QueueGroupEntry {
-  mode: "pause" | "flow-through";
-  cards: QueueCard[];
-}
-
 export interface LiveStoreState {
   // Auth
   seatToken: string | null;
   mySeat: number | null;
-  autoPick: boolean;
   displayName: string | null;
-
-  // Queue
-  queue: QueueGroupEntry[];
-  queuedCardCounts: Map<string, number>;
-  queueLoading: boolean;
-  queueError: string | null;
 
   // Float
   floatedCards: string[];
@@ -86,10 +49,6 @@ export interface LiveStoreState {
   // for — guards reconcile against writing floats to the wrong key while a
   // seat/draft switch is mid-flight. Null outside local deck mode.
   floatedCardsKey: string | null;
-
-  // Picking
-  pickError: string | null;
-  isMyTurn: boolean;
 
   // Deck builder
   deckState: DeckState;
@@ -103,16 +62,7 @@ export interface LiveStoreState {
   // Actions
   hydrateToken: (draftId: string) => void;
   fetchMySeat: () => Promise<void>;
-  toggleAutoPick: () => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
-  refreshSettings: () => Promise<void>;
-
-  // Queue actions
-  fetchQueue: () => Promise<void>;
-  addToQueue: (cardName: string) => void;
-  removeFromQueue: (cardName: string) => void;
-  reorderQueue: (entries: QueueGroupEntry[]) => void;
-  setEntryMode: (entryIndex: number, mode: "pause" | "flow-through") => void;
 
   // Float actions
   fetchFloatedCards: () => Promise<void>;
@@ -120,9 +70,7 @@ export interface LiveStoreState {
   removeFloat: (cardName: string) => Promise<void>;
   reconcileLocalFloats: () => void;
 
-  // Pick actions
-  handlePick: (cardName: string) => Promise<void>;
-  setPickError: (error: string | null) => void;
+  // Match actions
   reportMatch: (params: MatchReportParams) => Promise<string | null>;
   deleteMatch: (opponentSeat: number) => Promise<string | null>;
 
@@ -175,28 +123,17 @@ function getLiveStoreRef() {
 
 export const useLiveStore = create<LiveStoreState>()(
   subscribeWithSelector((set, get): LiveStoreState => {
-    // recomputePicking must be created first — auth and picking actions reference it.
     const boundSet = set as unknown as SetState;
-    const recomputePicking = makeRecomputePicking(boundSet, get);
 
     return {
       // Initial state
       seatToken: null,
       mySeat: null,
-      autoPick: true,
       displayName: null,
-
-      queue: [],
-      queuedCardCounts: new Map(),
-      queueLoading: false,
-      queueError: null,
 
       floatedCards: [],
       floatedCardsSet: new Set<string>(),
       floatedCardsKey: null,
-
-      pickError: null,
-      isMyTurn: false,
 
       deckState: createEmptyDeckState("", 0),
       deckReady: false,
@@ -207,17 +144,8 @@ export const useLiveStore = create<LiveStoreState>()(
 
       // Auth actions
       hydrateToken: makeHydrateToken(boundSet),
-      fetchMySeat: makeFetchMySeat(boundSet, get, recomputePicking),
-      toggleAutoPick: makeToggleAutoPick(boundSet, get, recomputePicking),
+      fetchMySeat: makeFetchMySeat(boundSet, get),
       updateDisplayName: makeUpdateDisplayName(boundSet, get),
-      refreshSettings: makeRefreshSettings(boundSet, get),
-
-      // Queue actions
-      fetchQueue: makeFetchQueue(boundSet, get),
-      addToQueue: makeAddToQueue(boundSet, get, getLiveStoreRef),
-      removeFromQueue: makeRemoveFromQueue(boundSet, get, getLiveStoreRef),
-      reorderQueue: makeReorderQueue(boundSet, get, getLiveStoreRef),
-      setEntryMode: makeSetEntryMode(boundSet, get, getLiveStoreRef),
 
       // Float actions
       fetchFloatedCards: makeFetchFloatedCards(boundSet, get),
@@ -225,9 +153,7 @@ export const useLiveStore = create<LiveStoreState>()(
       removeFloat: makeRemoveFloat(boundSet, get, getLiveStoreRef),
       reconcileLocalFloats: makeReconcileLocalFloats(boundSet, get),
 
-      // Pick actions
-      handlePick: makeHandlePick(boundSet, get),
-      setPickError: makeSetPickError(boundSet),
+      // Match actions
       reportMatch: makeReportMatch(get),
       deleteMatch: makeDeleteMatch(get),
 
@@ -243,21 +169,6 @@ export const useLiveStore = create<LiveStoreState>()(
 );
 
 // ---------------------------------------------------------------------------
-// Exported recomputePicking — used in tests and subscriptions.
-//
-// This mirrors the store-internal recomputePicking (makeRecomputePicking bound
-// to set/get) but operates directly on useLiveStore.getState/setState, so it
-// can be called from outside the store creator without capturing stale closures.
-// ---------------------------------------------------------------------------
-
-export function recomputePicking(): void {
-  const get = useLiveStore.getState;
-  const set = useLiveStore.setState as SetState;
-  // Delegate to the same logic as the in-store version via a fresh binding.
-  makeRecomputePicking(set, get)();
-}
-
-// ---------------------------------------------------------------------------
 // Cross-store subscription: react to activeDraft changes
 // ---------------------------------------------------------------------------
 
@@ -269,10 +180,7 @@ useDraftStore.subscribe(
       useLiveStore.setState({
         seatToken: null,
         mySeat: null,
-        autoPick: true,
         displayName: null,
-        queue: [],
-        queuedCardCounts: new Map(),
         floatedCards: [],
         floatedCardsSet: new Set<string>(),
         floatedCardsKey: null,
@@ -284,7 +192,6 @@ useDraftStore.subscribe(
       });
       useLiveStore.getState().hydrateToken(activeDraft);
       useLiveStore.getState().fetchMySeat();
-      useLiveStore.getState().fetchQueue();
       useLiveStore.getState().fetchFloatedCards();
       useLiveStore.getState().fetchDeckState();
     } else {
@@ -292,17 +199,10 @@ useDraftStore.subscribe(
       useLiveStore.setState({
         seatToken: null,
         mySeat: null,
-        autoPick: true,
         displayName: null,
-        queue: [],
-        queuedCardCounts: new Map(),
-        queueLoading: false,
-        queueError: null,
         floatedCards: [],
         floatedCardsSet: new Set<string>(),
         floatedCardsKey: null,
-        pickError: null,
-        isMyTurn: false,
         deckState: createEmptyDeckState("", 0),
         deckReady: false,
         deckSaveStatus: "idle",
@@ -314,22 +214,12 @@ useDraftStore.subscribe(
 );
 
 // ---------------------------------------------------------------------------
-// Poll-integrated per-seat data (Task 24)
+// Poll-integrated per-seat data
 // ---------------------------------------------------------------------------
 // When /live returns `me` data (authenticated callers with a valid seat token),
-// apply it to the live store here — eliminating separate /queue, /float, and /me
-// poll requests. The server-side sig includes a per-seat freshness marker so
-// cross-device queue/float changes break the short-circuit and deliver fresh data.
-
-// Server-side queue format — server always sends { id, name }
-interface ServerQueueCard {
-  id: number;
-  name: string;
-}
-interface ServerQueueEntry {
-  mode: "pause" | "flow-through";
-  cards: ServerQueueCard[];
-}
+// apply it to the live store here — eliminating separate /float and /me poll
+// requests. The server-side sig includes a per-seat freshness marker so
+// cross-device float changes break the short-circuit and deliver fresh data.
 
 function applyMeFromPoll(me: LiveMeData): void {
   const set = useLiveStore.setState;
@@ -345,28 +235,10 @@ function applyMeFromPoll(me: LiveMeData): void {
     set({ mySeat: me.seat });
   }
 
-  if (me.autoPick !== null && me.autoPick !== undefined) {
-    const prev = get().autoPick;
-    if (me.autoPick !== prev) {
-      set({ autoPick: me.autoPick });
-    }
-  }
-
   if (me.displayName !== undefined) {
     const prev = get().displayName;
     if (me.displayName !== prev) {
       set({ displayName: me.displayName });
-    }
-  }
-
-  if (me.queue !== null && me.queue !== undefined) {
-    const incoming = parseServerQueue(me.queue as ServerQueueEntry[]);
-    const prevQueue = get().queue;
-    if (JSON.stringify(incoming) !== JSON.stringify(prevQueue)) {
-      set({
-        queue: incoming,
-        queuedCardCounts: deriveQueuedCardCounts(incoming),
-      });
     }
   }
 
@@ -378,8 +250,6 @@ function applyMeFromPoll(me: LiveMeData): void {
       set({ floatedCards: incoming, floatedCardsSet: new Set(incoming) });
     }
   }
-
-  recomputePicking();
 }
 
 // Register providers with draftStore — avoids circular imports.
@@ -388,12 +258,6 @@ registerApplyMeData(applyMeFromPoll);
 
 /** Exported for tests only — do not use in production code. */
 export const _applyMeDataForTest = applyMeFromPoll;
-
-// Recompute picking state when nextSeat changes
-useDraftStore.subscribe(
-  (state) => state.liveDraftStatus?.nextSeat,
-  () => recomputePicking()
-);
 
 // ---------------------------------------------------------------------------
 // Deck builder sync (subscriptions absorbed from useDeckBuilderSync hook)
@@ -444,12 +308,6 @@ useLiveStore.subscribe(
 // Rebuild deck when float state changes
 useLiveStore.subscribe(
   (state) => state.floatedCards,
-  () => debouncedSyncDeckWithPicks()
-);
-
-// Rebuild deck when queue changes
-useLiveStore.subscribe(
-  (state) => state.queue,
   () => debouncedSyncDeckWithPicks()
 );
 

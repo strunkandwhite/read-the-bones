@@ -57,7 +57,7 @@ describe("POST /api/drafts/[id]/match", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("saves match result and returns normalized seats", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3 });
     mockDraft("playing");
     mockReportMatchResult.mockResolvedValueOnce(undefined);
 
@@ -86,7 +86,7 @@ describe("POST /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 for missing fields", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
 
     const res = await POST(makeRequest({ opponent_seat: 2 }), {
       params: Promise.resolve({ id: "test" }),
@@ -96,7 +96,7 @@ describe("POST /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when reporting match against yourself", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
 
     const res = await POST(makeRequest({ opponent_seat: 1, wins: 2, losses: 0 }), {
       params: Promise.resolve({ id: "test" }),
@@ -108,7 +108,7 @@ describe("POST /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when draft is in wrong phase", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft("drafting");
 
     const res = await POST(makeRequest({ opponent_seat: 2, wins: 2, losses: 1 }), {
@@ -121,7 +121,7 @@ describe("POST /api/drafts/[id]/match", () => {
   });
 
   it("returns 404 when draft not found", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft(null);
 
     const res = await POST(makeRequest({ opponent_seat: 2, wins: 2, losses: 1 }), {
@@ -132,7 +132,7 @@ describe("POST /api/drafts/[id]/match", () => {
   });
 
   it("allows match reporting in complete phase", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft("complete");
     mockReportMatchResult.mockResolvedValueOnce(undefined);
 
@@ -144,7 +144,7 @@ describe("POST /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when opponent_seat exceeds num_seats", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft("playing", 8);
 
     const res = await POST(makeRequest({ opponent_seat: 999, wins: 2, losses: 0 }), {
@@ -161,7 +161,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("deletes the match using normalized seats", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3 });
     mockDraft("playing");
     mockDeleteMatchResult.mockResolvedValueOnce(true);
 
@@ -176,7 +176,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("allows deletion in the complete phase", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 2, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 2 });
     mockDraft("complete");
     mockDeleteMatchResult.mockResolvedValueOnce(true);
 
@@ -189,7 +189,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("reports deleted:false when the pairing had no result", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3 });
     mockDraft("playing");
     mockDeleteMatchResult.mockResolvedValueOnce(false);
 
@@ -214,7 +214,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when opponent_seat is missing", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
 
     const res = await DELETE(makeDeleteRequest({}), {
       params: Promise.resolve({ id: "test" }),
@@ -225,7 +225,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when opponent_seat is not an integer", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
 
     const res = await DELETE(makeDeleteRequest({ opponent_seat: 2.5 }), {
       params: Promise.resolve({ id: "test" }),
@@ -235,7 +235,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when deleting a match against yourself", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 4, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 4 });
 
     const res = await DELETE(makeDeleteRequest({ opponent_seat: 4 }), {
       params: Promise.resolve({ id: "test" }),
@@ -246,7 +246,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("returns 404 when the draft does not exist", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft(null);
 
     const res = await DELETE(makeDeleteRequest({ opponent_seat: 2 }), {
@@ -257,7 +257,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 in a non-playing phase", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft("drafting");
 
     const res = await DELETE(makeDeleteRequest({ opponent_seat: 2 }), {
@@ -271,7 +271,7 @@ describe("DELETE /api/drafts/[id]/match", () => {
   });
 
   it("returns 400 when opponent_seat exceeds the pod size", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1 });
     mockDraft("playing", 8);
 
     const res = await DELETE(makeDeleteRequest({ opponent_seat: 9 }), {

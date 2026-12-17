@@ -46,11 +46,10 @@ describe("authenticateSeat", () => {
     vi.clearAllMocks();
   });
 
-  it("returns { seat, autoPick, displayName } for valid token", async () => {
+  it("returns { seat, displayName } for valid token", async () => {
     mockResolveToken.mockResolvedValue({
       draftId: "draft-1",
       seat: 3,
-      autoPick: true,
       displayName: "Alice",
     });
 
@@ -59,7 +58,7 @@ describe("authenticateSeat", () => {
     });
 
     const result = await authenticateSeat(client, req, "draft-1");
-    expect(result).toEqual({ seat: 3, autoPick: true, displayName: "Alice" });
+    expect(result).toEqual({ seat: 3, displayName: "Alice" });
     expect(mockResolveToken).toHaveBeenCalledWith(client, "valid-token");
   });
 
@@ -67,7 +66,6 @@ describe("authenticateSeat", () => {
     mockResolveToken.mockResolvedValue({
       draftId: "draft-1",
       seat: 2,
-      autoPick: false,
       displayName: null,
     });
 
@@ -76,7 +74,7 @@ describe("authenticateSeat", () => {
     });
 
     const result = await authenticateSeat(client, req, "draft-1");
-    expect(result).toEqual({ seat: 2, autoPick: false, displayName: null });
+    expect(result).toEqual({ seat: 2, displayName: null });
   });
 
   it("throws for missing token", async () => {
@@ -99,7 +97,6 @@ describe("authenticateSeat", () => {
     mockResolveToken.mockResolvedValue({
       draftId: "draft-2",
       seat: 1,
-      autoPick: false,
       displayName: null,
     });
 

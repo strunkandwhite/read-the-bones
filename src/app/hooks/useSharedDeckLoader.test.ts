@@ -41,16 +41,9 @@ function resetStores() {
   useLiveStore.setState({
     seatToken: null,
     mySeat: null,
-    autoPick: true,
     displayName: null,
-    queue: [],
-    queuedCardCounts: new Map(),
-    queueLoading: false,
-    queueError: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
-    pickError: null,
-    isMyTurn: false,
     deckState: createEmptyDeckState("", 0),
     deckReady: false,
     deckSaveStatus: "idle",
@@ -190,7 +183,7 @@ describe("useSharedDeckLoader", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      // fetchMySeat, fetchQueue, etc.
+      // fetchMySeat, fetchFloatedCards, etc.
       return new Response("{}", { status: 401 });
     });
 

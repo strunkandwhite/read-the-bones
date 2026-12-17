@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AppError, AuthError, ValidationError, NotFoundError, ConflictError } from "./errors";
+import { AppError, AuthError, NotFoundError } from "./errors";
 
 describe("AppError", () => {
   it("sets message and statusCode", () => {
@@ -30,21 +30,6 @@ describe("AuthError", () => {
   });
 });
 
-describe("ValidationError", () => {
-  it("sets statusCode to 400", () => {
-    const err = new ValidationError("Invalid input");
-    expect(err.statusCode).toBe(400);
-    expect(err.message).toBe("Invalid input");
-    expect(err.name).toBe("ValidationError");
-  });
-
-  it("is instanceof AppError and Error", () => {
-    const err = new ValidationError("bad value");
-    expect(err).toBeInstanceOf(AppError);
-    expect(err).toBeInstanceOf(Error);
-  });
-});
-
 describe("NotFoundError", () => {
   it("sets statusCode to 404", () => {
     const err = new NotFoundError("Draft not found");
@@ -55,21 +40,6 @@ describe("NotFoundError", () => {
 
   it("is instanceof AppError and Error", () => {
     const err = new NotFoundError("missing resource");
-    expect(err).toBeInstanceOf(AppError);
-    expect(err).toBeInstanceOf(Error);
-  });
-});
-
-describe("ConflictError", () => {
-  it("sets statusCode to 409", () => {
-    const err = new ConflictError("Conflict: pick_n already exists — retry");
-    expect(err.statusCode).toBe(409);
-    expect(err.message).toBe("Conflict: pick_n already exists — retry");
-    expect(err.name).toBe("ConflictError");
-  });
-
-  it("is instanceof AppError and Error", () => {
-    const err = new ConflictError("conflict");
     expect(err).toBeInstanceOf(AppError);
     expect(err).toBeInstanceOf(Error);
   });

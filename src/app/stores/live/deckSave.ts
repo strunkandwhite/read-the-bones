@@ -239,7 +239,6 @@ export function makeSyncDeckWithPicks(get: GetState) {
       dispatchDeck,
       mySeat,
       floatedCards,
-      queue,
       viewingSharedDeck,
       isPeekingSeat,
       deckState,
@@ -261,13 +260,11 @@ export function makeSyncDeckWithPicks(get: GetState) {
     const isDeckOnScreen = deckState.draftId === activeDraft && deckState.seat === selectedSeat;
     if (!board || !isDeckOnScreen) return;
 
-    const isAuthed = !isPeekingSeat && mySeat !== null && mySeat === selectedSeat;
+    const isAuthed = mySeat !== null && mySeat === selectedSeat;
     const canonicalCards = computeMyDeckCardNames({
       picks: seatCardList ?? [],
-      isAuthed,
-      localDeckMode: !isPeekingSeat && getLocalDeckMode(),
+      showFloats: !isPeekingSeat && (isAuthed || getLocalDeckMode()),
       floatedCards,
-      queue,
     });
 
     // A card with unknown details is filed under 0-1 mana and stays there.

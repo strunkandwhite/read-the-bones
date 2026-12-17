@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { createMockContext } from "../helpers/mock-api";
-import { authenticateAs } from "../helpers/auth";
 import { rememberSelection } from "../helpers/selection";
 import { openCardStatsModal } from "../helpers/assertions";
 import { scrollCardTable, getVisibleCardNames } from "../helpers/card-table";
@@ -83,33 +82,6 @@ test.describe("Mobile priority flow", () => {
     // Actionability includes a hit-target test: fails if
     // anything overlays the button at its tap point.
     await add.click({ trial: true });
-  });
-});
-
-// The in-app pick button needs a signed-in seat on a live draft.
-test.describe("Mobile priority flow (in-app)", () => {
-  test.beforeEach(async ({ page }) => {
-    await authenticateAs(page, { draftId: "gamma" });
-    await createMockContext(page, "live-draft");
-    await page.route("**/api/cards/stats*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(cardStatsResponse),
-      }),
-    );
-  });
-
-  test("the hold-to-pick button is reachable and tappable", async ({ page }) => {
-    await page.goto("/");
-    await openCardStatsModal(page, "Sylvan Library");
-
-    const pick = page.getByLabel("Hold to pick this card");
-    await expect(pick).toBeVisible();
-
-    // Actionability includes a hit-target test: fails if
-    // anything overlays the button at its tap point.
-    await pick.click({ trial: true });
   });
 });
 

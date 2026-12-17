@@ -37,11 +37,6 @@ vi.mock("@/core/db/queries/helpers", async (importOriginal) => {
   };
 });
 
-const mockGetQueue = vi.fn();
-vi.mock("@/core/db/queries/pickQueue", () => ({
-  getQueue: (...args: unknown[]) => mockGetQueue(...args),
-}));
-
 const mockGetFloatedCards = vi.fn();
 vi.mock("@/core/db/queries/floatedCards", () => ({
   getFloatedCards: (...args: unknown[]) => mockGetFloatedCards(...args),
@@ -446,22 +441,18 @@ describe("GET /api/drafts/[id]/live", () => {
   // Per-seat `me` data (Task 24)
   // -------------------------------------------------------------------------
 
-  it("includes me field with queue and floatedCards for valid token request", async () => {
+  it("includes me field with floatedCards for valid token request", async () => {
     mockResolveToken.mockResolvedValueOnce({
       draftId: "test",
       seat: 3,
-      autoPick: true,
       displayName: "Alice",
     });
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|0|Alice~45:2" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|0|Alice~2" });
     mockDraftMeta();
     mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "3": "Alice" });
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-    mockGetQueue.mockResolvedValueOnce([
-      { mode: "pause", cards: [{ id: 10, name: "Counterspell" }] },
-    ]);
     mockGetFloatedCards.mockResolvedValueOnce(["Lightning Bolt"]);
 
     const res = await GET(
@@ -471,13 +462,11 @@ describe("GET /api/drafts/[id]/live", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.me).toBeDefined();
-    expect(body.me.seat).toBe(3);
-    expect(body.me.autoPick).toBe(true);
-    expect(body.me.displayName).toBe("Alice");
-    expect(body.me.queue).toHaveLength(1);
-    expect(body.me.queue[0].cards[0].name).toBe("Counterspell");
-    expect(body.me.floatedCards).toEqual(["Lightning Bolt"]);
+    expect(body.me).toEqual({
+      seat: 3,
+      displayName: "Alice",
+      floatedCards: ["Lightning Bolt"],
+    });
     // getLiveStateSig was called with the authenticated seat
     expect(mockGetLiveStateSig).toHaveBeenCalledWith(expect.anything(), "test", 3);
   });
@@ -500,8 +489,7 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.me).toBeUndefined();
     // getLiveStateSig called without seat (no per-seat marker)
     expect(mockGetLiveStateSig).toHaveBeenCalledWith(expect.anything(), "test", undefined);
-    // /queue and /float were NOT fetched
-    expect(mockGetQueue).not.toHaveBeenCalled();
+    // Floats were NOT fetched
     expect(mockGetFloatedCards).not.toHaveBeenCalled();
   });
 
@@ -523,14 +511,13 @@ describe("GET /api/drafts/[id]/live", () => {
     // Must be 200, not 401 — the route is public
     expect(res.status).toBe(200);
     expect(body.me).toBeUndefined();
-    expect(mockGetQueue).not.toHaveBeenCalled();
+    expect(mockGetFloatedCards).not.toHaveBeenCalled();
   });
 
   it("does not include me field when token is for a different draft", async () => {
     mockResolveToken.mockResolvedValueOnce({
       draftId: "other-draft", // different draft
       seat: 1,
-      autoPick: true,
       displayName: null,
     });
     mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
@@ -550,19 +537,18 @@ describe("GET /api/drafts/[id]/live", () => {
 
     expect(res.status).toBe(200);
     expect(body.me).toBeUndefined();
-    expect(mockGetQueue).not.toHaveBeenCalled();
+    expect(mockGetFloatedCards).not.toHaveBeenCalled();
   });
 
-  it("per-seat sig breaks short-circuit when cross-device queue change detected", async () => {
+  it("per-seat sig breaks short-circuit when cross-device float change detected", async () => {
     // Client sends sig that was computed without the per-seat marker;
-    // server now has a per-seat marker appended (queue/float changed on another device)
+    // server now has a per-seat marker appended (floats changed on another device)
     const clientSig = "drafting|0|Alice"; // old sig without per-seat marker
-    const serverSig = "drafting|0|Alice~90:3"; // new sig with per-seat marker
+    const serverSig = "drafting|0|Alice~3"; // new sig with per-seat marker
 
     mockResolveToken.mockResolvedValueOnce({
       draftId: "test",
       seat: 2,
-      autoPick: false,
       displayName: "Alice",
     });
     mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: serverSig });
@@ -571,7 +557,6 @@ describe("GET /api/drafts/[id]/live", () => {
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "2": "Alice" });
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-    mockGetQueue.mockResolvedValueOnce([]);
     mockGetFloatedCards.mockResolvedValueOnce(["Sol Ring", "Mox Pearl", "Black Lotus"]);
 
     // Client echoes the old sig (without per-seat marker) — must NOT short-circuit

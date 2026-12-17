@@ -6,7 +6,6 @@ import { getSeatDisplayNames } from "@/core/db/queries/seatTokens";
 import { getMatchCount } from "@/core/db/queries/matches";
 import { getDraftMeta } from "@/core/db/queries/drafts";
 import { getOptedOutSeats } from "@/core/db/queries/helpers";
-import { getQueue } from "@/core/db/queries/pickQueue";
 import { getFloatedCards } from "@/core/db/queries/floatedCards";
 import { extractToken } from "@/core/tokenAuth";
 import { resolveToken } from "@/core/db/queries/seatTokens";
@@ -20,16 +19,14 @@ export const GET = withApiErrors(
     // --- Optional seat authentication ---
     // /live is a public route: missing/invalid tokens are silently ignored (no 401).
     // A valid token for THIS draft enriches the response with per-seat `me` data,
-    // eliminating the need for separate /queue, /float, and /me poll requests.
+    // eliminating the need for separate /float and /me poll requests.
     let authenticatedSeat: number | null = null;
-    let authenticatedAutoPick: boolean | null = null;
     let authenticatedDisplayName: string | null = null;
     const token = extractToken(request);
     if (token) {
       const resolved = await resolveToken(client, token);
       if (resolved && resolved.draftId === draftId) {
         authenticatedSeat = resolved.seat;
-        authenticatedAutoPick = resolved.autoPick;
         authenticatedDisplayName = resolved.displayName;
       }
     }
@@ -39,8 +36,8 @@ export const GET = withApiErrors(
     // We run getLiveStateSig (cheap queries) to check if anything changed. If the
     // pick number and sig are both identical, return {unchanged:true} without running
     // the heavy board queries. For authenticated callers, the sig includes a per-seat
-    // freshness marker (~queueLen:floatCount:autoPick) so cross-device queue/float/
-    // auto-pick changes also break the short-circuit.
+    // freshness marker (~floatCount) so cross-device float changes also break the
+    // short-circuit.
     const url = new URL(request.url);
     const sinceParam = url.searchParams.get("since");
     const sigParam = url.searchParams.get("sig");
@@ -74,16 +71,13 @@ export const GET = withApiErrors(
     // Opt-outs no longer gate the pick queries (redaction now happens at ingest
     // time), but the seat list still drives the pod sheet's [REDACTED] cells.
     // It has no dependency on the other reads below, so it joins their Promise.all.
-    const [optedOutSeats, recentPicks, seatNames, matchCount, picks, seatQueue, seatFloats] =
+    const [optedOutSeats, recentPicks, seatNames, matchCount, picks, seatFloats] =
       await Promise.all([
         getOptedOutSeats(client, draftId),
         getRecentPicks(client, draftId, 10),
         getSeatDisplayNames(client, draftId),
         getMatchCount(client, draftId),
         getPicksWithCardDetails(client, draftId),
-        authenticatedSeat !== null
-          ? getQueue(client, draftId, authenticatedSeat)
-          : Promise.resolve(null),
         authenticatedSeat !== null
           ? getFloatedCards(client, draftId, authenticatedSeat)
           : Promise.resolve(null),
@@ -101,9 +95,7 @@ export const GET = withApiErrors(
       authenticatedSeat !== null
         ? {
             seat: authenticatedSeat,
-            autoPick: authenticatedAutoPick,
             displayName: authenticatedDisplayName,
-            queue: seatQueue,
             floatedCards: seatFloats,
           }
         : undefined;
@@ -137,8 +129,8 @@ export const GET = withApiErrors(
         // SQL-derived seat-names string. For authenticated callers the sig includes the
         // per-seat freshness marker so cross-device changes break the short-circuit.
         liveSig: currentSig,
-        // Per-seat data for authenticated callers — eliminates separate /queue, /float,
-        // and /me poll requests. Absent when no valid token was provided.
+        // Per-seat data for authenticated callers — eliminates separate /float and /me
+        // poll requests. Absent when no valid token was provided.
         ...(me !== undefined ? { me } : {}),
       },
       { headers: { "Cache-Control": "no-cache" } }

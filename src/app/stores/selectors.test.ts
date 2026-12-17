@@ -48,16 +48,9 @@ function resetStores() {
   useLiveStore.setState({
     seatToken: null,
     mySeat: null,
-    autoPick: true,
     displayName: null,
-    queue: [],
-    queuedCardCounts: new Map(),
-    queueLoading: false,
-    queueError: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
-    pickError: null,
-    isMyTurn: false,
     deckState: createEmptyDeckState("", 0),
     deckReady: false,
     deckSaveStatus: "idle",
@@ -74,38 +67,17 @@ describe("getCardStatus", () => {
     resetStores();
   });
 
-  it("returns 'picked' with remainingCopies when card is in seatCardNames", () => {
+  it("returns 'picked' when card is in seatCardNames", () => {
     useCardStore.setState({ seatCardNames: new Set(["Lightning Bolt"]) });
-    // cubeCopies defaults to 1, takenCount is 0 → remainingCopies = 1
-    expect(getCardStatus("Lightning Bolt")).toEqual({ status: "picked", remainingCopies: 1 });
+    expect(getCardStatus("Lightning Bolt")).toBe("picked");
   });
 
-  it("returns 'picked' with remainingCopies=0 when single-copy card is fully taken (Fury case)", () => {
+  it("'picked' takes priority over 'taken' when your pick took the last copy (Fury case)", () => {
     useCardStore.setState({
       seatCardNames: new Set(["Fury"]),
-      cardData: {
-        ...useCardStore.getState().cardData,
-        cubeCopies: { Fury: 1 },
-      },
-      takenCardCounts: new Map([["Fury", 1]]),
+      takenCardNamesSet: new Set(["Fury"]),
     });
-    // You own Fury, all 1 copy is taken → remainingCopies = 0, no action buttons should show
-    expect(getCardStatus("Fury")).toEqual({ status: "picked", remainingCopies: 0 });
-  });
-
-  it("returns 'queued' with position when authed and card is in queuedCardCounts", () => {
-    useDraftStore.setState({ selectedSeat: 2 });
-    useLiveStore.setState({
-      mySeat: 2,
-      queuedCardCounts: new Map([["Counterspell", 1]]),
-      queue: [{ mode: "pause", cards: [{ cardId: 0, cardName: "Counterspell" }] }],
-    });
-    expect(getCardStatus("Counterspell")).toEqual({
-      status: "queued",
-      queuePosition: 1,
-      queuedCount: 1,
-      remainingCopies: 1,
-    });
+    expect(getCardStatus("Fury")).toBe("picked");
   });
 
   it("returns 'floated' when authed and card is in floatedCards", () => {
@@ -115,26 +87,27 @@ describe("getCardStatus", () => {
       floatedCards: ["Dark Ritual"],
       floatedCardsSet: new Set(["Dark Ritual"]),
     });
-    expect(getCardStatus("Dark Ritual")).toEqual({ status: "floated" });
+    expect(getCardStatus("Dark Ritual")).toBe("floated");
+  });
+
+  it("'floated' takes priority over 'picked'", () => {
+    useDraftStore.setState({ selectedSeat: 3 });
+    useLiveStore.setState({
+      mySeat: 3,
+      floatedCards: ["Dark Ritual"],
+      floatedCardsSet: new Set(["Dark Ritual"]),
+    });
+    useCardStore.setState({ seatCardNames: new Set(["Dark Ritual"]) });
+    expect(getCardStatus("Dark Ritual")).toBe("floated");
   });
 
   it("returns 'taken' when card is in takenCardNamesSet but not picked", () => {
     useCardStore.setState({ takenCardNamesSet: new Set(["Brainstorm"]) });
-    expect(getCardStatus("Brainstorm")).toEqual({ status: "taken" });
+    expect(getCardStatus("Brainstorm")).toBe("taken");
   });
 
   it("returns 'none' for an unknown card", () => {
-    expect(getCardStatus("Unknown Card")).toEqual({ status: "none" });
-  });
-
-  it("does not return 'queued' when mySeat differs from selectedSeat", () => {
-    useDraftStore.setState({ selectedSeat: 1 });
-    useLiveStore.setState({
-      mySeat: 2,
-      queuedCardCounts: new Map([["Force of Will", 1]]),
-      queue: [{ mode: "pause", cards: [{ cardId: 0, cardName: "Force of Will" }] }],
-    });
-    expect(getCardStatus("Force of Will")).toEqual({ status: "none" });
+    expect(getCardStatus("Unknown Card")).toBe("none");
   });
 
   it("does not return 'floated' when not authed (mySeat is null)", () => {
@@ -144,67 +117,17 @@ describe("getCardStatus", () => {
       floatedCards: ["Ponder"],
       floatedCardsSet: new Set(["Ponder"]),
     });
-    expect(getCardStatus("Ponder")).toEqual({ status: "none" });
+    expect(getCardStatus("Ponder")).toBe("none");
   });
 
-  it("'queued' takes priority over 'picked' (allows queuing a card already in pool)", () => {
+  it("does not return 'floated' when mySeat differs from selectedSeat", () => {
     useDraftStore.setState({ selectedSeat: 1 });
-    useLiveStore.setState({
-      mySeat: 1,
-      queuedCardCounts: new Map([["Swords to Plowshares", 1]]),
-      queue: [{ mode: "pause", cards: [{ cardId: 0, cardName: "Swords to Plowshares" }] }],
-    });
-    useCardStore.setState({
-      seatCardNames: new Set(["Swords to Plowshares"]),
-    });
-    // "queued" wins so the queue/pick buttons remain available (multi-copy scenario)
-    expect(getCardStatus("Swords to Plowshares")).toMatchObject({ status: "queued" });
-  });
-
-  it("'queued' takes priority over 'taken'", () => {
-    useDraftStore.setState({ selectedSeat: 1 });
-    useLiveStore.setState({
-      mySeat: 1,
-      queuedCardCounts: new Map([["Thoughtseize", 1]]),
-      // Position is 1-based entry index, so putting it in the second entry gives position 2
-      queue: [
-        { mode: "pause", cards: [{ cardId: 99, cardName: "Other Card" }] },
-        { mode: "pause", cards: [{ cardId: 0, cardName: "Thoughtseize" }] },
-      ],
-    });
-    useCardStore.setState({
-      takenCardNamesSet: new Set(["Thoughtseize"]),
-    });
-    expect(getCardStatus("Thoughtseize")).toEqual({
-      status: "queued",
-      queuePosition: 2,
-      queuedCount: 1,
-      remainingCopies: 1,
-    });
-  });
-
-  it("returns 'queued' with queuedCount and remainingCopies for multi-copy card", () => {
-    useDraftStore.setState({ selectedSeat: 2 });
     useLiveStore.setState({
       mySeat: 2,
-      queuedCardCounts: new Map([["Scalding Tarn", 2]]),
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Scalding Tarn" }] },
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Scalding Tarn" }] },
-      ],
+      floatedCards: ["Force of Will"],
+      floatedCardsSet: new Set(["Force of Will"]),
     });
-    useCardStore.setState({
-      seatCardNames: new Set(),
-      takenCardNamesSet: new Set(),
-      takenCardCounts: new Map([["Scalding Tarn", 1]]),
-      cardData: { ...useCardStore.getState().cardData, cubeCopies: { "Scalding Tarn": 3 } },
-    });
-
-    const result = getCardStatus("Scalding Tarn");
-    expect(result.status).toBe("queued");
-    expect(result.queuePosition).toBe(1);
-    expect(result.queuedCount).toBe(2);
-    expect(result.remainingCopies).toBe(2); // 3 total - 1 taken
+    expect(getCardStatus("Force of Will")).toBe("none");
   });
 });
 
@@ -241,7 +164,7 @@ describe("getCardStatus — local deck mode", () => {
       floatedCardsSet: new Set(["Sylvan Library"]),
     });
 
-    expect(getCardStatus("Sylvan Library").status).toBe("floated");
+    expect(getCardStatus("Sylvan Library")).toBe("floated");
   });
 
   it("does not report floated for live-draft spectators", () => {
@@ -265,7 +188,7 @@ describe("getCardStatus — local deck mode", () => {
       floatedCardsSet: new Set(["Sylvan Library"]),
     });
 
-    expect(getCardStatus("Sylvan Library").status).toBe("none");
+    expect(getCardStatus("Sylvan Library")).toBe("none");
   });
 });
 

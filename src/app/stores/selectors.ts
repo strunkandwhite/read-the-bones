@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { CardStatusResult } from "@/core/cardStatus";
+import type { CardStatus } from "@/core/cardStatus";
 import { useDraftStore } from "./draftStore";
 import { isAwaitingCardDetails, useCardStore } from "./cardStore";
 import { useLiveStore } from "./liveStore";
@@ -54,66 +54,30 @@ export function useLocalDeckMode(): boolean {
   return isSheetDraft && selectedSeat !== null;
 }
 
-export function getCardStatus(cardName: string): CardStatusResult {
-  const { seatCardNames, takenCardNamesSet, takenCardCounts, cardData } = useCardStore.getState();
-  const { queuedCardCounts, floatedCardsSet, queue } = useLiveStore.getState();
+export function getCardStatus(cardName: string): CardStatus {
+  const { seatCardNames, takenCardNamesSet } = useCardStore.getState();
+  const { floatedCardsSet } = useLiveStore.getState();
 
-  const isAuthed = getIsAuthed();
-  if (isAuthed) {
-    const count = queuedCardCounts.get(cardName);
-    if (count != null && count > 0) {
-      // Find the first entry (by index) that contains this card; position is 1-based entry index
-      let entryPosition = Infinity;
-      for (let i = 0; i < queue.length; i++) {
-        if (queue[i].cards.some((c) => c.cardName === cardName)) {
-          entryPosition = i + 1;
-          break;
-        }
-      }
-      const cubeCopies = cardData.cubeCopies[cardName] ?? 1;
-      const takenCount = takenCardCounts?.get(cardName) ?? 0;
-      return {
-        status: "queued",
-        queuePosition: entryPosition,
-        queuedCount: count,
-        remainingCopies: cubeCopies - takenCount,
-      };
-    }
-  }
-  if ((isAuthed || getLocalDeckMode()) && floatedCardsSet.has(cardName)) {
-    return { status: "floated" };
-  }
-
-  // "picked": in your pool — include remainingCopies so the modal can decide
-  // whether to show pick/queue buttons (multi-copy cards may still have copies).
+  if ((getIsAuthed() || getLocalDeckMode()) && floatedCardsSet.has(cardName)) return "floated";
   // Must come before takenCardNamesSet so your own pick always shows the green checkmark.
-  if (seatCardNames?.has(cardName)) {
-    const cubeCopies = cardData.cubeCopies[cardName] ?? 1;
-    const takenCount = takenCardCounts?.get(cardName) ?? 0;
-    return { status: "picked", remainingCopies: cubeCopies - takenCount };
-  }
+  if (seatCardNames?.has(cardName)) return "picked";
   // "taken": all copies exhausted globally — no actions possible
-  if (takenCardNamesSet?.has(cardName)) return { status: "taken" };
-  return { status: "none" };
+  if (takenCardNamesSet?.has(cardName)) return "taken";
+  return "none";
 }
 
 /**
  * Reactive hook: returns a memoized Map of card statuses for the given card names.
  * Subscribes to all actual inputs of getCardStatus so the map updates whenever
- * queue, float, or taken state changes — without requiring a parent re-render.
+ * float, pick, or taken state changes — without requiring a parent re-render.
  *
  * Use this at the table level (one subscription for all ~540 rows) rather than
  * calling useCardStatus per-row.
  */
-export function useCardStatuses(cardNames: readonly string[]): Map<string, CardStatusResult> {
-  // Subscribe to all six inputs that getCardStatus reads
-  const queuedCardCounts = useLiveStore((s) => s.queuedCardCounts);
+export function useCardStatuses(cardNames: readonly string[]): Map<string, CardStatus> {
   const floatedCardsSet = useLiveStore((s) => s.floatedCardsSet);
-  const queue = useLiveStore((s) => s.queue);
   const seatCardNames = useCardStore((s) => s.seatCardNames);
   const takenCardNamesSet = useCardStore((s) => s.takenCardNamesSet);
-  const takenCardCounts = useCardStore((s) => s.takenCardCounts);
-  const cardData = useCardStore((s) => s.cardData);
   const mySeat = useLiveStore((s) => s.mySeat);
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const isAuthed = mySeat !== null && mySeat === selectedSeat;
@@ -121,58 +85,20 @@ export function useCardStatuses(cardNames: readonly string[]): Map<string, CardS
   const localDeckMode = isSheetDraft && selectedSeat !== null;
 
   return useMemo(() => {
-    const map = new Map<string, CardStatusResult>();
+    const map = new Map<string, CardStatus>();
     for (const cardName of cardNames) {
-      if (isAuthed) {
-        const count = queuedCardCounts.get(cardName);
-        if (count != null && count > 0) {
-          let entryPosition = Infinity;
-          for (let i = 0; i < queue.length; i++) {
-            if (queue[i].cards.some((c) => c.cardName === cardName)) {
-              entryPosition = i + 1;
-              break;
-            }
-          }
-          const cubeCopies = cardData.cubeCopies[cardName] ?? 1;
-          const takenCount = takenCardCounts?.get(cardName) ?? 0;
-          map.set(cardName, {
-            status: "queued",
-            queuePosition: entryPosition,
-            queuedCount: count,
-            remainingCopies: cubeCopies - takenCount,
-          });
-          continue;
-        }
-      }
       if ((isAuthed || localDeckMode) && floatedCardsSet.has(cardName)) {
-        map.set(cardName, { status: "floated" });
-        continue;
+        map.set(cardName, "floated");
+      } else if (seatCardNames?.has(cardName)) {
+        map.set(cardName, "picked");
+      } else if (takenCardNamesSet?.has(cardName)) {
+        map.set(cardName, "taken");
+      } else {
+        map.set(cardName, "none");
       }
-      if (seatCardNames?.has(cardName)) {
-        const cubeCopies = cardData.cubeCopies[cardName] ?? 1;
-        const takenCount = takenCardCounts?.get(cardName) ?? 0;
-        map.set(cardName, { status: "picked", remainingCopies: cubeCopies - takenCount });
-        continue;
-      }
-      if (takenCardNamesSet?.has(cardName)) {
-        map.set(cardName, { status: "taken" });
-        continue;
-      }
-      map.set(cardName, { status: "none" });
     }
     return map;
-  }, [
-    cardNames,
-    isAuthed,
-    localDeckMode,
-    queuedCardCounts,
-    floatedCardsSet,
-    queue,
-    seatCardNames,
-    takenCardNamesSet,
-    takenCardCounts,
-    cardData,
-  ]);
+  }, [cardNames, isAuthed, localDeckMode, floatedCardsSet, seatCardNames, takenCardNamesSet]);
 }
 
 /**
@@ -180,62 +106,23 @@ export function useCardStatuses(cardNames: readonly string[]): Map<string, CardS
  * Subscribes to the same inputs as getCardStatus.
  * Use in components that display one card at a time (e.g. CardStatsModal).
  */
-export function useCardStatus(cardName: string | null): CardStatusResult {
-  const queuedCardCounts = useLiveStore((s) => s.queuedCardCounts);
+export function useCardStatus(cardName: string | null): CardStatus {
   const floatedCardsSet = useLiveStore((s) => s.floatedCardsSet);
-  const queue = useLiveStore((s) => s.queue);
   const seatCardNames = useCardStore((s) => s.seatCardNames);
   const takenCardNamesSet = useCardStore((s) => s.takenCardNamesSet);
-  const takenCardCounts = useCardStore((s) => s.takenCardCounts);
-  const cardData = useCardStore((s) => s.cardData);
   const mySeat = useLiveStore((s) => s.mySeat);
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const isAuthed = mySeat !== null && mySeat === selectedSeat;
   const isSheetDraft = useDraftStore((s) => s.board?.isSheetDraft === true);
   const localDeckMode = isSheetDraft && selectedSeat !== null;
 
-  return useMemo((): CardStatusResult => {
-    if (!cardName) return { status: "none" };
-    if (isAuthed) {
-      const count = queuedCardCounts.get(cardName);
-      if (count != null && count > 0) {
-        let entryPosition = Infinity;
-        for (let i = 0; i < queue.length; i++) {
-          if (queue[i].cards.some((c) => c.cardName === cardName)) {
-            entryPosition = i + 1;
-            break;
-          }
-        }
-        const cubeCopies = cardData.cubeCopies[cardName] ?? 1;
-        const takenCount = takenCardCounts?.get(cardName) ?? 0;
-        return {
-          status: "queued",
-          queuePosition: entryPosition,
-          queuedCount: count,
-          remainingCopies: cubeCopies - takenCount,
-        };
-      }
-    }
-    if ((isAuthed || localDeckMode) && floatedCardsSet.has(cardName)) return { status: "floated" };
-    if (seatCardNames?.has(cardName)) {
-      const cubeCopies = cardData.cubeCopies[cardName] ?? 1;
-      const takenCount = takenCardCounts?.get(cardName) ?? 0;
-      return { status: "picked", remainingCopies: cubeCopies - takenCount };
-    }
-    if (takenCardNamesSet?.has(cardName)) return { status: "taken" };
-    return { status: "none" };
-  }, [
-    cardName,
-    isAuthed,
-    localDeckMode,
-    queuedCardCounts,
-    floatedCardsSet,
-    queue,
-    seatCardNames,
-    takenCardNamesSet,
-    takenCardCounts,
-    cardData,
-  ]);
+  return useMemo((): CardStatus => {
+    if (!cardName) return "none";
+    if ((isAuthed || localDeckMode) && floatedCardsSet.has(cardName)) return "floated";
+    if (seatCardNames?.has(cardName)) return "picked";
+    if (takenCardNamesSet?.has(cardName)) return "taken";
+    return "none";
+  }, [cardName, isAuthed, localDeckMode, floatedCardsSet, seatCardNames, takenCardNamesSet]);
 }
 
 export function getImageUrl(cardName: string | null): string | undefined {
@@ -244,8 +131,7 @@ export function getImageUrl(cardName: string | null): string | undefined {
 }
 
 /**
- * Canonical "my deck cards" union: picks + speculative (floats + queued),
- * auth-gated, deduplicated.
+ * Canonical "my deck cards" union: picks + floats, auth-gated, deduplicated.
  *
  * Delegates to computeMyDeckCardNames (pure function, no store imports) so
  * this selector and liveStore.ts can both call the same logic without a
@@ -255,16 +141,13 @@ export function getImageUrl(cardName: string | null): string | undefined {
  */
 export function getMyDeckCardNames(): Set<string> {
   const { seatCardList } = useCardStore.getState();
-  const { floatedCards, queue } = useLiveStore.getState();
-  const isAuthed = getIsAuthed();
+  const { floatedCards } = useLiveStore.getState();
 
   return new Set(
     computeMyDeckCardNames({
       picks: seatCardList ?? [],
-      isAuthed,
-      localDeckMode: getLocalDeckMode(),
+      showFloats: getIsAuthed() || getLocalDeckMode(),
       floatedCards,
-      queue,
     })
   );
 }
@@ -275,7 +158,6 @@ export function getMyDeckCardNames(): Set<string> {
 export function useMyDeckCardNames(): Set<string> {
   const seatCardList = useCardStore((s) => s.seatCardList);
   const floatedCards = useLiveStore((s) => s.floatedCards);
-  const queue = useLiveStore((s) => s.queue);
   const mySeat = useLiveStore((s) => s.mySeat);
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const isSheetDraft = useDraftStore((s) => s.board?.isSheetDraft === true);
@@ -286,11 +168,9 @@ export function useMyDeckCardNames(): Set<string> {
     return new Set(
       computeMyDeckCardNames({
         picks: seatCardList ?? [],
-        isAuthed,
-        localDeckMode,
+        showFloats: isAuthed || localDeckMode,
         floatedCards,
-        queue,
       })
     );
-  }, [seatCardList, floatedCards, queue, mySeat, selectedSeat, isSheetDraft]);
+  }, [seatCardList, floatedCards, mySeat, selectedSeat, isSheetDraft]);
 }

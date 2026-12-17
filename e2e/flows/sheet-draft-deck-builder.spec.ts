@@ -84,22 +84,6 @@ test.describe("Sheet-draft deck builder (local mode)", () => {
     await expect(page.getByRole("button", { name: "Sylvan Library" })).toHaveCount(0);
   });
 
-  test("queue and pick buttons never appear in local mode", async ({ page }) => {
-    await page.goto("/");
-    await expect(page.locator("table")).toBeVisible();
-
-    await selectActiveDraft(page, "gamma");
-    await selectSeat(page, 1);
-    await closeSettings(page);
-
-    await expect(async () => {
-      await page.locator("tbody tr").filter({ hasText: "Land Tax" }).first().click();
-      await expect(page.getByRole("button", { name: "Add to Deck Builder" })).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 10000 });
-    await expect(page.getByRole("button", { name: "Queue", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Hold to pick this card" })).toHaveCount(0);
-  });
-
   test("a pick by the viewed seat upgrades the added card to a real pick", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("table")).toBeVisible();

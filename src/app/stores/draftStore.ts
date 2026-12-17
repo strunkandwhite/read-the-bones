@@ -186,7 +186,7 @@ let appliedGeneration = -1;
 // for the change short-circuit. null means "no previous successful response" (first
 // poll or draft switch) — ensures the first poll always fetches the full payload.
 // When a seat token is present, the server includes a per-seat freshness marker
-// (~queueLen:floatCount) in the sig so cross-device queue/float changes also break it.
+// (~floatCount) in the sig so cross-device float changes also break it.
 let lastLiveSig: { pickN: number; sig: string } | null = null;
 
 // Visibility-change listener reference — stored so it can be removed in
@@ -210,9 +210,7 @@ export function registerSeatTokenProvider(provider: () => string | null): void {
 // Per-seat data shape included in /live responses for authenticated callers.
 export interface LiveMeData {
   seat: number;
-  autoPick: boolean | null;
   displayName: string | null;
-  queue: unknown[] | null;
   floatedCards: string[] | null;
 }
 
@@ -336,8 +334,8 @@ async function fetchPollData(draftId: string, generation: number) {
     liveUrl += `?since=${lastLiveSig.pickN}&sig=${encodeURIComponent(lastLiveSig.sig)}`;
   }
 
-  // Attach seat token when available so /live can return per-seat data (queue,
-  // floatedCards, autoPick, displayName), eliminating separate poll requests.
+  // Attach seat token when available so /live can return per-seat data
+  // (floatedCards, displayName), eliminating separate poll requests.
   const seatToken = getSeatToken?.() ?? null;
   const liveHeaders: Record<string, string> = {};
   if (seatToken) liveHeaders["X-Seat-Token"] = seatToken;
@@ -464,12 +462,6 @@ function applyPollResults(
 
     // If the route returned per-seat `me` data (authenticated caller), delegate
     // to liveStore via the registered callback — avoids a circular import.
-    //
-    // This runs BEFORE the setState below, which fires the nextSeat subscription
-    // and with it the auto-pick trigger. Applying `me` second would decide whether
-    // to auto-pick from the previous poll's autoPick/queue — so a seat whose
-    // auto-pick was disabled server-side would still fire once on the poll that
-    // announces its turn.
     if (liveData.me !== undefined && applyMeDataCallback) {
       applyMeDataCallback(liveData.me as LiveMeData);
     }

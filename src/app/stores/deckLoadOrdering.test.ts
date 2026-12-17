@@ -68,7 +68,7 @@ describe("deck load ordering", () => {
       }
       if (url.endsWith("/me")) {
         await delay(latency.me);
-        return json({ seat: 3, autoPick: false, displayName: null });
+        return json({ seat: 3, displayName: null });
       }
       if (url.startsWith("/api/drafts/other/live")) {
         await delay(latency.other ?? 100);

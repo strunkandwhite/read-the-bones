@@ -32,10 +32,6 @@ interface DraftBoardMatrixProps {
    */
   latestPickN: number | null;
   onUpdateDisplayName?: (name: string) => Promise<void>;
-  handlePick?: (cardName: string) => Promise<void>;
-  isMyTurn?: boolean;
-  draftId?: string;
-  pickError?: string | null;
 }
 
 export function DraftBoardMatrix({
@@ -44,10 +40,6 @@ export function DraftBoardMatrix({
   nextPickN,
   latestPickN,
   onUpdateDisplayName,
-  handlePick,
-  isMyTurn = false,
-  draftId,
-  pickError = null,
 }: DraftBoardMatrixProps) {
   // Defensive: an older cached /live poll response may predate this field.
   const redactedSeats = board.redactedSeats ?? [];
@@ -214,11 +206,6 @@ export function DraftBoardMatrix({
                           colorIdentity={pick?.colorIdentity ?? []}
                           isActive={isActive ?? false}
                           isMyColumn={mySeat === seat}
-                          isEditable={!!isActive && isMyTurn && !!handlePick}
-                          draftId={draftId ?? null}
-                          nextPickN={nextPickN}
-                          onPick={handlePick}
-                          pickError={isActive ? pickError : null}
                           isRedacted={redactedSeats.includes(seat)}
                           pickN={pick?.pickN}
                           latestPickN={latestPickN ?? undefined}

@@ -24,16 +24,6 @@ export async function expectPhase(page: Page, phase: string) {
   await expect(page.getByText(phase, { exact: false })).toBeVisible();
 }
 
-export async function expectQueueContains(page: Page, cardName: string) {
-  const queuePanel = page.locator("text=Pick Queue").locator("..");
-  await expect(queuePanel.getByText(cardName)).toBeVisible();
-}
-
-export async function expectQueueDoesNotContain(page: Page, cardName: string) {
-  const queuePanel = page.locator("text=Pick Queue").locator("..");
-  await expect(queuePanel.getByText(cardName)).toHaveCount(0);
-}
-
 export async function openSettings(page: Page) {
   await page.getByLabel("Settings").click();
   await expect(page.getByText("Settings").first()).toBeVisible();
@@ -53,7 +43,7 @@ export async function closeSettings(page: Page) {
 }
 
 export async function openDraftBoard(page: Page) {
-  const button = page.getByLabel(/Pod View|Your Pick/);
+  const button = page.getByLabel(/Pod View/);
   await button.click();
 }
 

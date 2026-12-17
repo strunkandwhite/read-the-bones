@@ -7,8 +7,8 @@ export const GET = withApiErrors(
   async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id: draftId } = await params;
     const client = await getClient();
-    const { seat, autoPick, displayName } = await authenticateSeat(client, request, draftId);
-    return NextResponse.json({ seat, autoPick, displayName });
+    const { seat, displayName } = await authenticateSeat(client, request, draftId);
+    return NextResponse.json({ seat, displayName });
   },
   "[/api/drafts/[id]/me] Error:"
 );

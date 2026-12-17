@@ -21,19 +21,10 @@ interface MatchReportData {
   losses: number;
 }
 
-function DraftProgress({
-  board,
-  status,
-  mySeat,
-}: {
-  board: BoardData;
-  status: LiveDraftStatus | null;
-  mySeat: number | null;
-}) {
+function DraftProgress({ board, status }: { board: BoardData; status: LiveDraftStatus | null }) {
   if (!status || board.phase !== "drafting") return null;
 
   const nextPickNumber = (status.latestPickN ?? 0) + 1;
-  const isMyPick = mySeat !== null && status.nextSeat === mySeat;
   const nextSeatName =
     status.nextSeat !== null
       ? (board.seatNames[String(status.nextSeat)] ?? `Seat ${status.nextSeat}`)
@@ -41,11 +32,7 @@ function DraftProgress({
 
   return (
     <div className="py-2 text-xs text-zinc-500">
-      {isMyPick ? (
-        <span>
-          <span className="text-emerald-400">Your pick</span> (Pick #{nextPickNumber})
-        </span>
-      ) : nextSeatName ? (
+      {nextSeatName ? (
         <span>
           Next pick: <span className="text-zinc-200">{nextSeatName}</span> (Pick #{nextPickNumber})
         </span>
@@ -68,7 +55,7 @@ export function StandingsSection({
   if (isDrafting) {
     return (
       <div className="py-1">
-        <DraftProgress board={board} status={status} mySeat={mySeat} />
+        <DraftProgress board={board} status={status} />
       </div>
     );
   }

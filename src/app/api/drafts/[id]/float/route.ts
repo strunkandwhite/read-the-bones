@@ -30,7 +30,7 @@ export const PUT = withApiErrors(async (request: NextRequest, { params }: Params
     return NextResponse.json({ error: "card_name too long" }, { status: 400 });
   }
 
-  // Resolve against the cards table to reject unknown names (matches queue route behavior).
+  // Resolve against the cards table to reject unknown names.
   const cardId = await resolveCardId(client, body.card_name);
   if (cardId === null) {
     return NextResponse.json({ error: `Card not found: ${body.card_name}` }, { status: 400 });

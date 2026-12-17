@@ -47,11 +47,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
   const state = useLiveStore((s) => s.deckState);
   const dispatch = useLiveStore((s) => s.dispatchDeck);
   const floatedCards = useLiveStore((s) => s.floatedCards);
-  const queue = useLiveStore((s) => s.queue);
   const removeFloat = useLiveStore((s) => s.removeFloat);
-  const addToQueue = useLiveStore((s) => s.addToQueue);
-  const removeFromQueue = useLiveStore((s) => s.removeFromQueue);
-  const queuedCardCounts = useLiveStore((s) => s.queuedCardCounts);
   const saveStatus = useLiveStore((s) => s.deckSaveStatus);
   // Draft store
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
@@ -65,11 +61,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
   const isAuthed = useIsAuthed();
   const localDeckMode = useLocalDeckMode();
   const isReadOnly = useLiveStore((s) => s.isPeekingSeat);
-  const canQueue = isAuthed && !isReadOnly;
-  const effectiveFloatedCards = canQueue || (localDeckMode && !isReadOnly) ? floatedCards : [];
-  const effectiveQueuedCardNames = canQueue
-    ? queue.flatMap((e) => e.cards.map((c) => c.cardName))
-    : [];
+  const effectiveFloatedCards = (isAuthed || localDeckMode) && !isReadOnly ? floatedCards : [];
 
   const [showBasicLands, setShowBasicLands] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
@@ -202,17 +194,6 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
     [removeFloat]
   );
 
-  const handleToggleQueue = useCallback(
-    (cardName: string) => {
-      if (queuedCardCounts.has(cardName)) {
-        removeFromQueue(cardName);
-      } else {
-        addToQueue(cardName);
-      }
-    },
-    [queuedCardCounts, addToQueue, removeFromQueue]
-  );
-
   const dragOverlayCard = useMemo(() => {
     if (!activeDragId) return null;
     const { cardName } = parseDragId(activeDragId);
@@ -316,9 +297,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
                 scryfallData={scryfallData}
                 cardStats={cardStats}
                 floatedCards={effectiveFloatedCards}
-                queuedCardNames={effectiveQueuedCardNames}
                 onRemoveFloat={handleRemoveFloat}
-                onToggleQueue={canQueue ? handleToggleQueue : undefined}
                 readOnly={isReadOnly}
               />
               <div className="border-t border-zinc-700/30" />
@@ -328,9 +307,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
                 scryfallData={scryfallData}
                 cardStats={cardStats}
                 floatedCards={effectiveFloatedCards}
-                queuedCardNames={effectiveQueuedCardNames}
                 onRemoveFloat={handleRemoveFloat}
-                onToggleQueue={canQueue ? handleToggleQueue : undefined}
                 readOnly={isReadOnly}
               />
             </>

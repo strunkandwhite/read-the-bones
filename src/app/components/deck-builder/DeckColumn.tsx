@@ -14,9 +14,7 @@ interface DeckColumnProps {
   scryfallData: Map<string, ScryCard>;
   cardStats: Map<string, CardStats>;
   floatedIndices: Set<string>;
-  queuedIndices: Set<string>;
   onRemoveFloat?: (cardName: string) => void;
-  onToggleQueue?: (cardName: string) => void;
   /** Let the card box grow to whatever height the layout gives the column,
    *  instead of hugging its contents. Used by the maindeck lands column, which
    *  stands beside two rows of mana-value columns. */
@@ -33,9 +31,7 @@ export function DeckColumn({
   scryfallData,
   cardStats,
   floatedIndices,
-  queuedIndices,
   onRemoveFloat,
-  onToggleQueue,
   fillHeight = false,
   readOnly = false,
 }: DeckColumnProps) {
@@ -76,10 +72,8 @@ export function DeckColumn({
                 cardName={name}
                 imageUri={imageUri}
                 isFloated={floatedIndices.has(`${columnKey}:${idx}`)}
-                isQueued={queuedIndices.has(`${columnKey}:${idx}`)}
                 isLast={idx === cardNames.length - 1}
                 onRemoveFloat={onRemoveFloat}
-                onToggleQueue={onToggleQueue}
                 pickScore={stats?.weightedGeomean}
                 gpwr={stats?.gpwr}
                 gpwrCi={stats?.gpwrCi}

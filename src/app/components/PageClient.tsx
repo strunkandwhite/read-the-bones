@@ -84,9 +84,6 @@ export function PageClient({
   const isLoading = useCardStore((s) => s.isLoading);
   const selectCard = useCardStore((s) => s.selectCard);
   const mySeat = useLiveStore((s) => s.mySeat);
-  const isMyTurn = useLiveStore((s) => s.isMyTurn);
-  const pickError = useLiveStore((s) => s.pickError);
-  const setPickError = useLiveStore((s) => s.setPickError);
   const setDeckBuilderActive = useLiveStore((s) => s.setDeckBuilderActive);
   const boardPhase = useDraftStore((s) => s.board?.phase);
 
@@ -145,7 +142,7 @@ export function PageClient({
     return () => mq.removeEventListener("change", handler);
   }, [setColorFilter]);
 
-  // Mobile deck filter: shows only picked/queued/floated cards in card table
+  // Mobile deck filter: shows only picked/floated cards in card table
   const [deckFilterActive, setDeckFilterActive] = useState(false);
 
   // SSR-safe localhost detection: isLocalClient() is false during prerender,
@@ -177,7 +174,7 @@ export function PageClient({
     [boardPhase, activeDraft, selectCard]
   );
 
-  // When deck filter is active (mobile), show only picked/queued/floated cards
+  // When deck filter is active (mobile), show only picked/floated cards
   // Automatically deactivates when not authed (e.g., switching seats)
   const deckFilteredCards = useMemo(() => {
     if (!deckFilterActive || !isAuthed) return searchFilteredCards;
@@ -339,24 +336,16 @@ export function PageClient({
             {activeDraft && (
               <button
                 onClick={() => setDraftBoardOpen(!draftBoardOpen)}
-                className={`cursor-pointer rounded-md p-2 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                  mySeat !== null && isMyTurn
-                    ? "animate-pulse text-emerald-400"
-                    : "text-zinc-500 dark:text-zinc-400"
-                }`}
+                className="cursor-pointer rounded-md p-2 text-zinc-500 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 title={
-                  isMyTurn
-                    ? "Your Pick!"
-                    : selectedSeat !== null
-                      ? `${activeDraft}, Seat ${selectedSeat}`
-                      : `Pod View — ${activeDraft}`
+                  selectedSeat !== null
+                    ? `${activeDraft}, Seat ${selectedSeat}`
+                    : `Pod View — ${activeDraft}`
                 }
                 aria-label={
-                  isMyTurn
-                    ? "Your Pick!"
-                    : selectedSeat !== null
-                      ? `Pod View — ${activeDraft}, Seat ${selectedSeat}`
-                      : `Pod View — ${activeDraft}`
+                  selectedSeat !== null
+                    ? `Pod View — ${activeDraft}, Seat ${selectedSeat}`
+                    : `Pod View — ${activeDraft}`
                 }
               >
                 <PodViewIcon className="h-6 w-6" />
@@ -398,18 +387,6 @@ export function PageClient({
             <Settings linkedSeason={linkedSeason} onOpenSeason={handleOpenSeason} />
           </div>
         </div>
-
-        {pickError && (
-          <div className="mb-2 flex items-center justify-between rounded-md border border-red-800/50 bg-red-950/50 px-3 py-2 text-xs text-red-300">
-            <span>{pickError}</span>
-            <button
-              onClick={() => setPickError(null)}
-              className="ml-2 text-red-400 hover:text-red-200"
-            >
-              &times;
-            </button>
-          </div>
-        )}
 
         {/* Card Table */}
         {deckFilteredCards.length > 0 ? (

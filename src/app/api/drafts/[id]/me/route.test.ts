@@ -21,10 +21,9 @@ describe("GET /api/drafts/[id]/me", () => {
     vi.clearAllMocks();
   });
 
-  it("returns seat, autoPick, and displayName for valid token", async () => {
+  it("returns seat and displayName for valid token", async () => {
     mockAuthenticateSeat.mockResolvedValueOnce({
       seat: 3,
-      autoPick: true,
       displayName: "Alice",
     });
 
@@ -35,7 +34,7 @@ describe("GET /api/drafts/[id]/me", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body).toEqual({ seat: 3, autoPick: true, displayName: "Alice" });
+    expect(body).toEqual({ seat: 3, displayName: "Alice" });
     expect(mockAuthenticateSeat).toHaveBeenCalledWith(expect.anything(), req, "test-draft");
   });
 
@@ -73,7 +72,6 @@ describe("GET /api/drafts/[id]/me", () => {
   it("handles null displayName", async () => {
     mockAuthenticateSeat.mockResolvedValueOnce({
       seat: 5,
-      autoPick: false,
       displayName: null,
     });
 
@@ -84,6 +82,6 @@ describe("GET /api/drafts/[id]/me", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body).toEqual({ seat: 5, autoPick: false, displayName: null });
+    expect(body).toEqual({ seat: 5, displayName: null });
   });
 });

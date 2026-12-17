@@ -12,13 +12,9 @@ vi.mock("@/core/tokenAuth", () => ({
   authenticateSeat: (...args: unknown[]) => mockAuthenticateSeat(...args),
 }));
 
-const mockUpdateAutoPick = vi.fn();
 const mockUpdateDisplayName = vi.fn();
-const mockGetSeatSettings = vi.fn();
 vi.mock("@/core/db/queries/seatTokens", () => ({
-  updateAutoPick: (...args: unknown[]) => mockUpdateAutoPick(...args),
   updateDisplayName: (...args: unknown[]) => mockUpdateDisplayName(...args),
-  getSeatSettings: (...args: unknown[]) => mockGetSeatSettings(...args),
 }));
 
 function makeRequest(body: Record<string, unknown>, token = "test-token") {
@@ -35,27 +31,9 @@ function makeRequest(body: Record<string, unknown>, token = "test-token") {
 describe("PUT /api/drafts/[id]/seat-settings", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("updates auto_pick and returns settings", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 2, autoPick: false });
-    mockUpdateAutoPick.mockResolvedValueOnce(undefined);
-    mockGetSeatSettings.mockResolvedValueOnce({ autoPick: true, displayName: "Bob" });
-
-    const res = await PUT(makeRequest({ auto_pick: true }), {
-      params: Promise.resolve({ id: "test" }),
-    });
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.seat).toBe(2);
-    expect(body.autoPick).toBe(true);
-    expect(body.displayName).toBe("Bob");
-    expect(mockUpdateAutoPick).toHaveBeenCalledOnce();
-  });
-
-  it("updates display_name and returns settings", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+  it("updates display_name and returns it", async () => {
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, displayName: null });
     mockUpdateDisplayName.mockResolvedValueOnce(undefined);
-    mockGetSeatSettings.mockResolvedValueOnce({ autoPick: false, displayName: "Alice" });
 
     const res = await PUT(makeRequest({ display_name: "Alice" }), {
       params: Promise.resolve({ id: "test" }),
@@ -63,15 +41,13 @@ describe("PUT /api/drafts/[id]/seat-settings", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.displayName).toBe("Alice");
-    expect(mockUpdateDisplayName).toHaveBeenCalledOnce();
-    expect(mockUpdateAutoPick).not.toHaveBeenCalled();
+    expect(body).toEqual({ seat: 1, displayName: "Alice" });
+    expect(mockUpdateDisplayName).toHaveBeenCalledWith(expect.anything(), "test", 1, "Alice");
   });
 
   it("clears display_name when empty string is sent", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, displayName: "Alice" });
     mockUpdateDisplayName.mockResolvedValueOnce(undefined);
-    mockGetSeatSettings.mockResolvedValueOnce({ autoPick: false, displayName: null });
 
     const res = await PUT(makeRequest({ display_name: "" }), {
       params: Promise.resolve({ id: "test" }),
@@ -80,12 +56,26 @@ describe("PUT /api/drafts/[id]/seat-settings", () => {
 
     expect(res.status).toBe(200);
     expect(body.displayName).toBeNull();
+    expect(mockUpdateDisplayName).toHaveBeenCalledWith(expect.anything(), "test", 1, null);
+  });
+
+  it("returns the current name unchanged when display_name is absent", async () => {
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 2, displayName: "Bob" });
+
+    const res = await PUT(makeRequest({}), {
+      params: Promise.resolve({ id: "test" }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ seat: 2, displayName: "Bob" });
+    expect(mockUpdateDisplayName).not.toHaveBeenCalled();
   });
 
   it("returns 401 without token", async () => {
     mockAuthenticateSeat.mockRejectedValueOnce(new AuthError("Missing seat token"));
 
-    const res = await PUT(makeRequest({ auto_pick: true }, ""), {
+    const res = await PUT(makeRequest({ display_name: "Alice" }, ""), {
       params: Promise.resolve({ id: "test" }),
     });
 
@@ -93,7 +83,7 @@ describe("PUT /api/drafts/[id]/seat-settings", () => {
   });
 
   it("returns 400 when display_name is not a string", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, displayName: null });
 
     const res = await PUT(makeRequest({ display_name: 42 }), {
       params: Promise.resolve({ id: "test" }),
@@ -106,7 +96,7 @@ describe("PUT /api/drafts/[id]/seat-settings", () => {
   });
 
   it("returns 400 when display_name exceeds 50 characters", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
+    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, displayName: null });
 
     const res = await PUT(makeRequest({ display_name: "a".repeat(51) }), {
       params: Promise.resolve({ id: "test" }),
@@ -116,36 +106,5 @@ describe("PUT /api/drafts/[id]/seat-settings", () => {
     expect(res.status).toBe(400);
     expect(body.error).toBe("display_name must be 50 characters or fewer");
     expect(mockUpdateDisplayName).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when auto_pick is not a boolean", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 1, autoPick: false });
-
-    const res = await PUT(makeRequest({ auto_pick: "yes" }), {
-      params: Promise.resolve({ id: "test" }),
-    });
-    const body = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(body.error).toBe("auto_pick must be a boolean");
-    expect(mockUpdateAutoPick).not.toHaveBeenCalled();
-  });
-
-  it("updates both auto_pick and display_name together", async () => {
-    mockAuthenticateSeat.mockResolvedValueOnce({ seat: 3, autoPick: false });
-    mockUpdateAutoPick.mockResolvedValueOnce(undefined);
-    mockUpdateDisplayName.mockResolvedValueOnce(undefined);
-    mockGetSeatSettings.mockResolvedValueOnce({ autoPick: true, displayName: "Charlie" });
-
-    const res = await PUT(makeRequest({ auto_pick: true, display_name: "Charlie" }), {
-      params: Promise.resolve({ id: "test" }),
-    });
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.autoPick).toBe(true);
-    expect(body.displayName).toBe("Charlie");
-    expect(mockUpdateAutoPick).toHaveBeenCalledOnce();
-    expect(mockUpdateDisplayName).toHaveBeenCalledOnce();
   });
 });

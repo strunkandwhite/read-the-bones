@@ -27,7 +27,6 @@ function renderZone(
         scryfallData={new Map()}
         cardStats={new Map()}
         floatedCards={[]}
-        queuedCardNames={[]}
         {...props}
       />
     </DndContext>
@@ -45,7 +44,7 @@ function zoneGrids(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>("div.grid-cols-7"));
 }
 
-/** The zone-level summary line (total, picked/floated/queued, c·s·l). */
+/** The zone-level summary line (total, picked/floated, c·s·l). */
 function zoneHeader(zone: "deck" | "sideboard"): HTMLElement {
   return screen.getByText(zone === "deck" ? "Deck" : "Sideboard").parentElement!;
 }

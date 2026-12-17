@@ -22,8 +22,9 @@ interface PendingCard {
  * discovered during the run are staged with markMissing() and batch-inserted
  * via flushMissing() at the end.
  *
- * Do NOT use this for live-draft mutations — use resolveCardId / resolveCardIds
- * in core/db/queries/cards.ts (exact, case-sensitive, single-card lookup).
+ * Do NOT use this for names the server itself handed out (the float route) —
+ * use resolveCardId in core/db/queries/cards.ts (exact, case-sensitive,
+ * single-card lookup).
  * Do NOT use this for Sheet-ingestion pick appends — use resolveCardNameToId
  * in core/db/sync/incremental.ts (fuzzy, with alias table + Scryfall fallback).
  *

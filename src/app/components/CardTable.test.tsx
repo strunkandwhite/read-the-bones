@@ -60,10 +60,8 @@ globalThis.ResizeObserver = class {
 // Renders a <span title={status}> so tests can assert the status without the virtualizer.
 function StatusProbe({ cardName }: { cardName: string }) {
   const statusMap = useCardStatuses([cardName]);
-  const status = statusMap.get(cardName)?.status ?? "none";
-  const queuePosition = statusMap.get(cardName)?.queuePosition;
-  const title = status === "queued" ? `Queue position ${queuePosition}` : status;
-  return <span data-testid="status" title={title} />;
+  const status = statusMap.get(cardName) ?? "none";
+  return <span data-testid="status" title={status} />;
 }
 
 beforeEach(() => {
@@ -107,16 +105,9 @@ beforeEach(() => {
   useLiveStore.setState({
     seatToken: "test-token",
     mySeat: 1,
-    autoPick: false,
     displayName: null,
-    queue: [],
-    queuedCardCounts: new Map(),
-    queueLoading: false,
-    queueError: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
-    pickError: null,
-    isMyTurn: false,
     deckState: createEmptyDeckState("", 0),
     deckReady: false,
     deckSaveStatus: "idle",
@@ -139,28 +130,6 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
   it("returns none when card has no status", () => {
     render(<StatusProbe cardName="Lightning Bolt" />);
     expect(getStatus()).toBe("none");
-  });
-
-  it("updates to queued when queue store changes — without a parent re-render", async () => {
-    // Render the probe in isolation (no parent wrapper drives re-renders)
-    render(<StatusProbe cardName="Lightning Bolt" />);
-    expect(getStatus()).toBe("none");
-
-    // Directly mutate the live store (simulates server confirming the queue).
-    // The StatusProbe must re-render from its own useCardStatuses subscription.
-    await act(async () => {
-      useLiveStore.setState({
-        queuedCardCounts: new Map([["Lightning Bolt", 1]]),
-        queue: [
-          {
-            mode: "pause",
-            cards: [{ cardId: 1, cardName: "Lightning Bolt" }],
-          },
-        ],
-      });
-    });
-
-    expect(getStatus()).toBe("Queue position 1");
   });
 
   it("updates to floated when float store changes — without a parent re-render", async () => {
@@ -190,29 +159,29 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
     expect(getStatus()).toBe("picked");
   });
 
-  it("clears queued status when card is removed from queue", async () => {
+  it("clears floated status when the float is removed", async () => {
     render(<StatusProbe cardName="Lightning Bolt" />);
 
     await act(async () => {
       useLiveStore.setState({
-        queuedCardCounts: new Map([["Lightning Bolt", 1]]),
-        queue: [{ mode: "pause", cards: [{ cardId: 1, cardName: "Lightning Bolt" }] }],
+        floatedCards: ["Lightning Bolt"],
+        floatedCardsSet: new Set(["Lightning Bolt"]),
       });
     });
 
-    expect(getStatus()).toBe("Queue position 1");
+    expect(getStatus()).toBe("floated");
 
     await act(async () => {
       useLiveStore.setState({
-        queuedCardCounts: new Map(),
-        queue: [],
+        floatedCards: [],
+        floatedCardsSet: new Set<string>(),
       });
     });
 
     expect(getStatus()).toBe("none");
   });
 
-  it("does not show queued status when user is not authed (mySeat !== selectedSeat)", async () => {
+  it("does not show floated status when user is not authed (mySeat !== selectedSeat)", async () => {
     useDraftStore.setState({ selectedSeat: 1 });
     useLiveStore.setState({ mySeat: 2 });
 
@@ -220,13 +189,13 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
 
     await act(async () => {
       useLiveStore.setState({
-        queuedCardCounts: new Map([["Lightning Bolt", 1]]),
-        queue: [{ mode: "pause", cards: [{ cardId: 1, cardName: "Lightning Bolt" }] }],
+        floatedCards: ["Lightning Bolt"],
+        floatedCardsSet: new Set(["Lightning Bolt"]),
       });
     });
 
-    // mySeat(2) !== selectedSeat(1) → not authed → no queued status
-    expect(getStatus()).not.toBe("Queue position 1");
+    // mySeat(2) !== selectedSeat(1) → not authed → no floated status
+    expect(getStatus()).toBe("none");
   });
 });
 

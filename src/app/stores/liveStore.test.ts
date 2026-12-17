@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { MockInstance } from "vitest";
-import { useLiveStore, recomputePicking, _resetDeckState, _applyMeDataForTest } from "./liveStore";
+import { useLiveStore, _resetDeckState, _applyMeDataForTest } from "./liveStore";
 import { useDraftStore, _resetPollingState } from "./draftStore";
 import type { BoardData } from "./draftStore";
 import { _resetSearchState, useCardStore } from "./cardStore";
@@ -52,17 +52,10 @@ function resetStores() {
   useLiveStore.setState({
     seatToken: null,
     mySeat: null,
-    autoPick: true,
     displayName: null,
-    queue: [],
-    queuedCardCounts: new Map(),
-    queueLoading: false,
-    queueError: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
     floatedCardsKey: null,
-    pickError: null,
-    isMyTurn: false,
     deckState: createEmptyDeckState("", 0),
     deckReady: false,
     deckSaveStatus: "idle",
@@ -171,7 +164,7 @@ describe("liveStore — fetchMySeat", () => {
 
   it("calls /api/drafts/{id}/me with X-Seat-Token header", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 3, autoPick: false, displayName: "Alice" }), {
+      new Response(JSON.stringify({ seat: 3, displayName: "Alice" }), {
         status: 200,
       })
     );
@@ -189,10 +182,10 @@ describe("liveStore — fetchMySeat", () => {
     );
   });
 
-  it("sets mySeat, autoPick, displayName from response", async () => {
+  it("sets mySeat and displayName from response", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
-        new Response(JSON.stringify({ seat: 5, autoPick: false, displayName: "Bob" }), {
+        new Response(JSON.stringify({ seat: 5, displayName: "Bob" }), {
           status: 200,
         })
     );
@@ -204,7 +197,6 @@ describe("liveStore — fetchMySeat", () => {
 
     const s = useLiveStore.getState();
     expect(s.mySeat).toBe(5);
-    expect(s.autoPick).toBe(false);
     expect(s.displayName).toBe("Bob");
   });
 
@@ -235,51 +227,6 @@ describe("liveStore — fetchMySeat", () => {
     await useLiveStore.getState().fetchMySeat();
 
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// toggleAutoPick
-// ---------------------------------------------------------------------------
-describe("liveStore — toggleAutoPick", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("PUTs to /api/drafts/{id}/seat-settings with toggled value", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", autoPick: true });
-
-    await useLiveStore.getState().toggleAutoPick();
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/seat-settings",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify({ auto_pick: false }),
-      })
-    );
-    expect(useLiveStore.getState().autoPick).toBe(false);
-  });
-
-  it("does not update state on failure", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", autoPick: true });
-
-    await useLiveStore.getState().toggleAutoPick();
-
-    expect(useLiveStore.getState().autoPick).toBe(true);
   });
 });
 
@@ -351,53 +298,6 @@ describe("liveStore — updateDisplayName", () => {
 });
 
 // ---------------------------------------------------------------------------
-// refreshSettings
-// ---------------------------------------------------------------------------
-describe("liveStore — refreshSettings", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("fetches /api/drafts/{id}/me and updates autoPick", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ seat: 3, autoPick: false, displayName: "X" }), {
-          status: 200,
-        })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", autoPick: true });
-
-    await useLiveStore.getState().refreshSettings();
-
-    expect(useLiveStore.getState().autoPick).toBe(false);
-  });
-
-  it("does nothing without token", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    // Wait for subscription-triggered polling fetches to complete
-    await new Promise((r) => setTimeout(r, 0));
-    fetchSpy.mockClear();
-
-    useLiveStore.setState({ seatToken: null });
-
-    await useLiveStore.getState().refreshSettings();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Cross-store subscription
 // ---------------------------------------------------------------------------
 describe("liveStore — cross-store subscription", () => {
@@ -418,7 +318,7 @@ describe("liveStore — cross-store subscription", () => {
   it("hydrates token and fetches seat when activeDraft is set", async () => {
     localStorage.setItem("seatToken:draft-1", "stored-token");
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 2, autoPick: true, displayName: null }), {
+      new Response(JSON.stringify({ seat: 2, displayName: null }), {
         status: 200,
       })
     );
@@ -439,7 +339,7 @@ describe("liveStore — cross-store subscription", () => {
 
   it("resets state when activeDraft is cleared", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 3, autoPick: false, displayName: "Alice" }), {
+      new Response(JSON.stringify({ seat: 3, displayName: "Alice" }), {
         status: 200,
       })
     );
@@ -452,8 +352,9 @@ describe("liveStore — cross-store subscription", () => {
     useLiveStore.setState({
       seatToken: "tok",
       mySeat: 3,
-      autoPick: false,
       displayName: "Alice",
+      floatedCards: ["Counterspell"],
+      floatedCardsSet: new Set(["Counterspell"]),
     });
 
     // Now clear activeDraft — subscription should reset liveStore
@@ -462,118 +363,8 @@ describe("liveStore — cross-store subscription", () => {
     const s = useLiveStore.getState();
     expect(s.seatToken).toBeNull();
     expect(s.mySeat).toBeNull();
-    expect(s.autoPick).toBe(true);
     expect(s.displayName).toBeNull();
-    expect(s.queue).toEqual([]);
     expect(s.floatedCards).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// fetchQueue
-// ---------------------------------------------------------------------------
-describe("liveStore — fetchQueue", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("calls GET /api/drafts/{id}/queue with token", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({ queue: [{ mode: "pause", cards: [{ id: 10, name: "Bolt" }] }] }),
-          { status: 200 }
-        )
-      );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchQueue();
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/queue",
-      expect.objectContaining({
-        headers: { "X-Seat-Token": "tok-abc" },
-      })
-    );
-  });
-
-  it("sets queue and queuedCardCounts from response", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            queue: [
-              { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-              { mode: "pause", cards: [{ id: 20, name: "Counterspell" }] },
-            ],
-          }),
-          { status: 200 }
-        )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchQueue();
-
-    const s = useLiveStore.getState();
-    expect(s.queue).toHaveLength(2);
-    expect(s.queue[0].cards[0].cardName).toBe("Bolt");
-    expect(s.queuedCardCounts.get("Bolt")).toBe(1);
-    expect(s.queuedCardCounts.get("Counterspell")).toBe(1);
-    expect(s.queueError).toBeNull();
-  });
-
-  it("does nothing without token", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    await new Promise((r) => setTimeout(r, 0));
-    fetchSpy.mockClear();
-
-    useLiveStore.setState({ seatToken: null });
-
-    await useLiveStore.getState().fetchQueue();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("keeps queue reference stable when server returns identical content", async () => {
-    // Simulates the common idle-poll path: server returns same queue every cycle.
-    // Without compare-before-set, every poll creates a new array reference and
-    // triggers a rebuild of the deck (syncDeckWithPicks subscribes to queue).
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            queue: [{ mode: "pause", cards: [{ id: 10, name: "Bolt" }] }],
-          }),
-          { status: 200 }
-        )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    // First fetch establishes state
-    await useLiveStore.getState().fetchQueue();
-    const queueRef1 = useLiveStore.getState().queue;
-
-    // Second fetch — identical content must keep same reference
-    await useLiveStore.getState().fetchQueue();
-    expect(useLiveStore.getState().queue).toBe(queueRef1);
-
-    // Third fetch — still identical
-    await useLiveStore.getState().fetchQueue();
-    expect(useLiveStore.getState().queue).toBe(queueRef1);
   });
 });
 
@@ -635,468 +426,6 @@ describe("liveStore — fetchFloatedCards identity stability", () => {
     await useLiveStore.getState().fetchFloatedCards();
     expect(useLiveStore.getState().floatedCards).not.toBe(floatsRef1);
     expect(useLiveStore.getState().floatedCards).toEqual(["Counterspell", "Force of Will"]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// addToQueue
-// ---------------------------------------------------------------------------
-describe("liveStore — addToQueue", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("removes card from floatedCards when queued", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          queue: [{ mode: "pause", cards: [{ id: 10, name: "Bolt" }] }],
-        }),
-        { status: 200 }
-      )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [],
-      queuedCardCounts: new Map(),
-      floatedCards: ["Bolt", "Counterspell"],
-      floatedCardsSet: new Set(["Bolt", "Counterspell"]),
-    });
-
-    useLiveStore.getState().addToQueue("Bolt");
-
-    // Optimistic: Bolt removed from floats
-    const s = useLiveStore.getState();
-    expect(s.floatedCards).toEqual(["Counterspell"]);
-    expect(s.floatedCardsSet.has("Bolt")).toBe(false);
-  });
-
-  it("appends card and syncs to API", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          queue: [
-            { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-            { mode: "pause", cards: [{ id: 20, name: "Counterspell" }] },
-          ],
-        }),
-        { status: 200 }
-      )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [{ mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    useLiveStore.getState().addToQueue("Counterspell");
-
-    // Wait for async syncQueue
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/queue",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify([
-          { mode: "pause", cards: ["Bolt"] },
-          { mode: "pause", cards: ["Counterspell"] },
-        ]),
-      })
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// removeFromQueue
-// ---------------------------------------------------------------------------
-describe("liveStore — removeFromQueue", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("filters card and syncs to API", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          queue: [{ mode: "pause", cards: [{ id: 20, name: "Counterspell" }] }],
-        }),
-        { status: 200 }
-      )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-        { mode: "pause", cards: [{ cardId: 20, cardName: "Counterspell" }] },
-      ],
-      queuedCardCounts: new Map([
-        ["Bolt", 1],
-        ["Counterspell", 1],
-      ]),
-    });
-
-    useLiveStore.getState().removeFromQueue("Bolt");
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/queue",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify([{ mode: "pause", cards: ["Counterspell"] }]),
-      })
-    );
-  });
-
-  it("demotes removed card to floatedCards", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          queue: [{ mode: "pause", cards: [{ id: 20, name: "Counterspell" }] }],
-        }),
-        { status: 200 }
-      )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-        { mode: "pause", cards: [{ cardId: 20, cardName: "Counterspell" }] },
-      ],
-      queuedCardCounts: new Map([
-        ["Bolt", 1],
-        ["Counterspell", 1],
-      ]),
-      floatedCards: [],
-      floatedCardsSet: new Set(),
-    });
-
-    useLiveStore.getState().removeFromQueue("Bolt");
-
-    // Optimistic: Bolt added to floats
-    const s = useLiveStore.getState();
-    expect(s.floatedCards).toContain("Bolt");
-    expect(s.floatedCardsSet.has("Bolt")).toBe(true);
-  });
-
-  it("does not duplicate floated card on removal if already floated", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          queue: [{ mode: "pause", cards: [{ id: 20, name: "Counterspell" }] }],
-        }),
-        { status: 200 }
-      )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-        { mode: "pause", cards: [{ cardId: 20, cardName: "Counterspell" }] },
-      ],
-      queuedCardCounts: new Map([
-        ["Bolt", 1],
-        ["Counterspell", 1],
-      ]),
-      floatedCards: ["Bolt"],
-      floatedCardsSet: new Set(["Bolt"]),
-    });
-
-    useLiveStore.getState().removeFromQueue("Bolt");
-
-    const s = useLiveStore.getState();
-    expect(s.floatedCards.filter((c) => c === "Bolt")).toHaveLength(1);
-  });
-
-  it("removeFromQueue removes only the first entry containing a card", async () => {
-    useLiveStore.setState({
-      seatToken: "tok",
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-        { mode: "pause", cards: [{ cardId: 20, cardName: "Counterspell" }] },
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-      ],
-      queuedCardCounts: new Map([
-        ["Bolt", 2],
-        ["Counterspell", 1],
-      ]),
-    });
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            queue: [
-              { mode: "pause", cards: [{ id: 20, name: "Counterspell" }] },
-              { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-            ],
-          })
-        )
-    );
-
-    useLiveStore.getState().removeFromQueue("Bolt");
-
-    // Check optimistic state — Bolt should still appear once, Counterspell once
-    const s = useLiveStore.getState();
-    const boltEntries = s.queue.filter((e) => e.cards.some((c) => c.cardName === "Bolt"));
-    const csEntries = s.queue.filter((e) => e.cards.some((c) => c.cardName === "Counterspell"));
-    expect(boltEntries).toHaveLength(1);
-    expect(csEntries).toHaveLength(1);
-    expect(s.queuedCardCounts.get("Bolt")).toBe(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// reorderQueue
-// ---------------------------------------------------------------------------
-describe("liveStore — reorderQueue", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("sends new order to API", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          queue: [
-            { mode: "pause", cards: [{ id: 20, name: "Counterspell" }] },
-            { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-          ],
-        }),
-        { status: 200 }
-      )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    const reorderedEntries = [
-      { mode: "pause" as const, cards: [{ cardId: 20, cardName: "Counterspell" }] },
-      { mode: "pause" as const, cards: [{ cardId: 10, cardName: "Bolt" }] },
-    ];
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-        { mode: "pause", cards: [{ cardId: 20, cardName: "Counterspell" }] },
-      ],
-    });
-
-    useLiveStore.getState().reorderQueue(reorderedEntries);
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/queue",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify([
-          { mode: "pause", cards: ["Counterspell"] },
-          { mode: "pause", cards: ["Bolt"] },
-        ]),
-      })
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// syncQueue reverts on failure
-// ---------------------------------------------------------------------------
-describe("liveStore — syncQueue reverts on failure", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("reverts queue on API failure", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
-
-    const originalQueue = [{ mode: "pause" as const, cards: [{ cardId: 10, cardName: "Bolt" }] }];
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: originalQueue,
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    useLiveStore.getState().addToQueue("Counterspell");
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    const s = useLiveStore.getState();
-    expect(s.queue).toEqual(originalQueue);
-    expect(s.queuedCardCounts.get("Bolt")).toBe(1);
-    expect(s.queuedCardCounts.has("Counterspell")).toBe(false);
-    expect(s.queueError).toBe("Failed to sync queue");
-  });
-
-  it("reverts queue on network error", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network error"));
-
-    const originalQueue = [{ mode: "pause" as const, cards: [{ cardId: 10, cardName: "Bolt" }] }];
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: originalQueue,
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    useLiveStore.getState().addToQueue("Counterspell");
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    const s = useLiveStore.getState();
-    expect(s.queue).toEqual(originalQueue);
-    expect(s.queueError).toBe("Failed to sync queue");
-  });
-
-  it("reverts floatedCards when removeFromQueue sync fails", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [
-        { mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] },
-        { mode: "pause", cards: [{ cardId: 20, cardName: "Counterspell" }] },
-      ],
-      queuedCardCounts: new Map([
-        ["Bolt", 1],
-        ["Counterspell", 1],
-      ]),
-      floatedCards: ["Swords"],
-      floatedCardsSet: new Set(["Swords"]),
-    });
-
-    useLiveStore.getState().removeFromQueue("Bolt");
-
-    // Optimistic: Bolt should be in floats
-    expect(useLiveStore.getState().floatedCards).toContain("Bolt");
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    // After failure: floats reverted to original (no Bolt)
-    const s = useLiveStore.getState();
-    expect(s.floatedCards).toEqual(["Swords"]);
-    expect(s.floatedCardsSet.has("Bolt")).toBe(false);
-    expect(s.queue).toHaveLength(2); // queue also reverted
-  });
-
-  it("reverts floatedCards when addToQueue sync fails", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      queue: [],
-      queuedCardCounts: new Map(),
-      floatedCards: ["Bolt"],
-      floatedCardsSet: new Set(["Bolt"]),
-    });
-
-    useLiveStore.getState().addToQueue("Bolt");
-
-    // Optimistic: Bolt removed from floats
-    expect(useLiveStore.getState().floatedCards).not.toContain("Bolt");
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    // After failure: floats reverted to original (Bolt present)
-    const s = useLiveStore.getState();
-    expect(s.floatedCards).toEqual(["Bolt"]);
-    expect(s.floatedCardsSet.has("Bolt")).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// queuedCardCounts derived
-// ---------------------------------------------------------------------------
-describe("liveStore — queuedCardCounts derived from queue", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("recomputes queuedCardCounts after fetchQueue", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            queue: [
-              { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-              { mode: "pause", cards: [{ id: 20, name: "Swords" }] },
-            ],
-          }),
-          { status: 200 }
-        )
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchQueue();
-
-    const qc = useLiveStore.getState().queuedCardCounts;
-    expect(qc.size).toBe(2);
-    expect(qc.get("Bolt")).toBe(1);
-    expect(qc.get("Swords")).toBe(1);
-  });
-
-  it("queuedCardCounts counts duplicate card names in queue", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            queue: [
-              { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-              { mode: "pause", cards: [{ id: 20, name: "Counterspell" }] },
-              { mode: "pause", cards: [{ id: 10, name: "Bolt" }] },
-            ],
-          })
-        )
-    );
-
-    useDraftStore.setState({ activeDraft: "d1" });
-    useLiveStore.setState({ seatToken: "tok" });
-    await useLiveStore.getState().fetchQueue();
-
-    const s = useLiveStore.getState();
-    expect(s.queuedCardCounts.get("Bolt")).toBe(2);
-    expect(s.queuedCardCounts.get("Counterspell")).toBe(1);
   });
 });
 
@@ -1791,988 +1120,6 @@ describe("local deck mode — wiring (board arrival, seat switch)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// handlePick
-// ---------------------------------------------------------------------------
-describe("liveStore — handlePick", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("POSTs to /api/drafts/{id}/pick with card_name and X-Seat-Token", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().handlePick("Lightning Bolt");
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/pick",
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.objectContaining({
-          "X-Seat-Token": "tok-abc",
-          "Content-Type": "application/json",
-        }),
-        body: JSON.stringify({ card_name: "Lightning Bolt" }),
-      })
-    );
-  });
-
-  it("refreshes on success", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", pickError: "old error" });
-
-    const refreshSpy = vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    await useLiveStore.getState().handlePick("Lightning Bolt");
-
-    expect(useLiveStore.getState().pickError).toBeNull();
-    expect(refreshSpy).toHaveBeenCalled();
-  });
-
-  it("sets pickError on non-ok response", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ error: "Card not in pool" }), { status: 400 })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().handlePick("Fake Card");
-
-    expect(useLiveStore.getState().pickError).toBe("Card not in pool");
-  });
-
-  it("suppresses 'already been picked' when autoPick is on", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ error: "Card has already been picked" }), { status: 409 })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", autoPick: true });
-
-    const refreshSpy = vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    await useLiveStore.getState().handlePick("Taken Card");
-
-    expect(useLiveStore.getState().pickError).toBeNull();
-    expect(refreshSpy).toHaveBeenCalled();
-  });
-
-  it("does not suppress 'already been picked' when autoPick is off", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ error: "Card has already been picked" }), { status: 409 })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", autoPick: false });
-
-    await useLiveStore.getState().handlePick("Taken Card");
-
-    expect(useLiveStore.getState().pickError).toBe("Card has already been picked");
-  });
-
-  it("sets network error on fetch failure", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network error"));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().handlePick("Lightning Bolt");
-
-    expect(useLiveStore.getState().pickError).toBe(
-      "Network error — pick may not have been submitted"
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// setPickError
-// ---------------------------------------------------------------------------
-describe("liveStore — setPickError", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("updates pickError", () => {
-    useLiveStore.getState().setPickError("Something went wrong");
-    expect(useLiveStore.getState().pickError).toBe("Something went wrong");
-
-    useLiveStore.getState().setPickError(null);
-    expect(useLiveStore.getState().pickError).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// isMyTurn derived state
-// ---------------------------------------------------------------------------
-describe("liveStore — isMyTurn", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("is true when mySeat matches liveDraftStatus.nextSeat", () => {
-    useLiveStore.setState({ mySeat: 3 });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 5,
-        nextSeat: 3,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-    });
-
-    recomputePicking();
-
-    expect(useLiveStore.getState().isMyTurn).toBe(true);
-  });
-
-  it("is false when mySeat does not match nextSeat", () => {
-    useLiveStore.setState({ mySeat: 3 });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 5,
-        nextSeat: 5,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-    });
-
-    recomputePicking();
-
-    expect(useLiveStore.getState().isMyTurn).toBe(false);
-  });
-
-  it("is false when mySeat is null", () => {
-    useLiveStore.setState({ mySeat: null });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 5,
-        nextSeat: 3,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-    });
-
-    recomputePicking();
-
-    expect(useLiveStore.getState().isMyTurn).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Phase gate: auto-pick must not fire outside the drafting phase
-// ---------------------------------------------------------------------------
-describe("liveStore — recomputePicking phase gate", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("does NOT fire when phase is 'setup' even if nextSeat matches mySeat", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 1,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "setup",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 1,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 1, cardName: "Lightning Bolt" }] }],
-      queuedCardCounts: new Map([["Lightning Bolt", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(0);
-  });
-
-  it("does NOT fire when phase is 'complete'", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 2,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "complete",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 2,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 2, cardName: "Counterspell" }] }],
-      queuedCardCounts: new Map([["Counterspell", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(0);
-  });
-
-  it("DOES fire when phase is 'drafting'", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(
-          JSON.stringify({
-            pickedCard: null,
-            autoPickDisabled: false,
-            phaseChanged: false,
-            newPhase: null,
-          }),
-          { status: 200 }
-        );
-      }
-      return new Response("{}", { status: 401 });
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 3,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 3,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 5, cardName: "Force of Will" }] }],
-      queuedCardCounts: new Map([["Force of Will", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter(
-      (c) =>
-        String(c[0]).includes("/pick") && JSON.parse((c[1]?.body as string) ?? "{}").auto === true
-    );
-    expect(pickCalls).toHaveLength(1);
-  });
-
-  it("does NOT fire when board is null (phase unknown)", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 1,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: null,
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 1,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 3, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// triggerAutoPick — simplified client trigger (Task 27 / A2)
-//
-// After the auto-pick single-source-of-truth refactor, the client trigger
-// no longer traverses the queue itself.  It just calls POST /pick { auto: true }
-// and delegates all candidate selection to the server.
-// ---------------------------------------------------------------------------
-describe("liveStore — triggerAutoPick (simplified)", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("calls POST /api/drafts/{id}/pick with { auto: true } when it's my turn and autoPick is on", async () => {
-    // Route /pick calls to a success response; all others to 401 so that the
-    // activeDraft subscription's fetchMySeat/fetchQueue/etc don't interfere.
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(
-          JSON.stringify({
-            pickedCard: { pickN: 1, cardId: 5, cardName: "Lightning Bolt" },
-            autoPickDisabled: false,
-            phaseChanged: false,
-            newPhase: null,
-          }),
-          { status: 200 }
-        );
-      }
-      return new Response("{}", { status: 401 });
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 3,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 3,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 5, cardName: "Lightning Bolt" }] }],
-      queuedCardCounts: new Map([["Lightning Bolt", 1]]),
-    });
-
-    recomputePicking();
-
-    // Allow the async triggerAutoPick to settle
-    await new Promise((r) => setTimeout(r, 0));
-
-    const autoPickCall = fetchSpy.mock.calls.find(
-      (c) =>
-        String(c[0]).includes("/pick") && JSON.parse((c[1]?.body as string) ?? "{}").auto === true
-    );
-    expect(autoPickCall).toBeDefined();
-    expect(JSON.parse(autoPickCall![1]?.body as string)).toEqual({ auto: true });
-    expect(
-      fetchSpy.mock.calls.some(
-        (c) => String(c[0]).includes("/pick") && !JSON.parse((c[1]?.body as string) ?? "{}").auto
-      )
-    ).toBe(false);
-  });
-
-  it("does NOT fire when autoPick is disabled", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 2,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 2,
-      autoPick: false,
-      queue: [{ mode: "pause", cards: [{ cardId: 1, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(0);
-  });
-
-  it("does NOT fire when queue is empty", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 2,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 2,
-      autoPick: true,
-      queue: [],
-      queuedCardCounts: new Map(),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(0);
-  });
-
-  it("respects the autoPickInFlight guard — does not fire twice concurrently", async () => {
-    let resolveFetch!: () => void;
-    const hangingPickFetch = new Promise<Response>((resolve) => {
-      resolveFetch = () =>
-        resolve(
-          new Response(
-            JSON.stringify({
-              pickedCard: null,
-              autoPickDisabled: false,
-              phaseChanged: false,
-              newPhase: null,
-            }),
-            { status: 200 }
-          )
-        );
-    });
-    // Route /pick to the hanging promise (so the in-flight guard is exercised);
-    // route everything else to 401 to isolate from activeDraft subscription calls.
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      if (String(input).includes("/pick")) {
-        return hangingPickFetch as Promise<Response>;
-      }
-      return Promise.resolve(new Response("{}", { status: 401 }));
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 1,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 1,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 9, cardName: "Force of Will" }] }],
-      queuedCardCounts: new Map([["Force of Will", 1]]),
-    });
-
-    // Fire twice in quick succession
-    recomputePicking();
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    // Resolve the hanging fetch
-    resolveFetch();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(1);
-  });
-
-  it("reflects autoPickDisabled from server response in store state", async () => {
-    // Route fetch calls: /pick path gets the autoPickDisabled response; everything
-    // else (fetchMySeat, fetchQueue, etc. from the activeDraft subscription) gets
-    // an empty 401 so they bail out without consuming our test response body.
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(
-          JSON.stringify({
-            pickedCard: null,
-            autoPickDisabled: true,
-            phaseChanged: false,
-            newPhase: null,
-          }),
-          { status: 200 }
-        );
-      }
-      return new Response("{}", { status: 401 });
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 2,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 2,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 3, cardName: "Counterspell" }] }],
-      queuedCardCounts: new Map([["Counterspell", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(useLiveStore.getState().autoPick).toBe(false);
-  });
-
-  it("handles 409 conflict by refreshing — no error state set", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(JSON.stringify({ error: "Conflict" }), { status: 409 });
-      }
-      return new Response("{}", { status: 401 });
-    });
-    const refreshSpy = vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 1,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 1,
-      autoPick: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 7, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    recomputePicking();
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(refreshSpy).toHaveBeenCalled();
-    expect(useLiveStore.getState().pickError).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Poll integration: auto-pick via _applyMeDataForTest (simulates /live me field)
-//
-// Verifies the complete path from a poll delivering per-seat me data to a
-// single auto-pick POST — confirming that applyMeFromPoll → recomputePicking
-// → triggerAutoPick fires exactly once and not more.
-// ---------------------------------------------------------------------------
-describe("liveStore — poll-triggered auto-pick integration", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("fires exactly one auto-pick POST when a poll delivers my-turn + autoPick on + queue", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(
-          JSON.stringify({
-            pickedCard: { pickN: 1, cardId: 5, cardName: "Lightning Bolt" },
-            autoPickDisabled: false,
-            phaseChanged: false,
-            newPhase: null,
-          }),
-          { status: 200 }
-        );
-      }
-      return new Response("{}", { status: 401 });
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    // Set up: it's my turn according to liveDraftStatus, draft is in drafting phase
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 3,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 3,
-    });
-
-    // Simulate a /live poll response delivering autoPick on + queue via `me` field
-    _applyMeDataForTest({
-      seat: 3,
-      autoPick: true,
-      displayName: null,
-      queue: [{ mode: "pause", cards: [{ id: 5, name: "Lightning Bolt" }] }],
-      floatedCards: [],
-    });
-
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter(
-      (c) =>
-        String(c[0]).includes("/pick") && JSON.parse((c[1]?.body as string) ?? "{}").auto === true
-    );
-    expect(pickCalls).toHaveLength(1);
-  });
-
-  it("does NOT double-fire on two back-to-back polls with the same my-turn state", async () => {
-    let resolveFetch!: () => void;
-    const hangingPickFetch = new Promise<Response>((resolve) => {
-      resolveFetch = () =>
-        resolve(
-          new Response(
-            JSON.stringify({
-              pickedCard: null,
-              autoPickDisabled: false,
-              phaseChanged: false,
-              newPhase: null,
-            }),
-            { status: 200 }
-          )
-        );
-    });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      if (String(input).includes("/pick")) return hangingPickFetch as Promise<Response>;
-      return Promise.resolve(new Response("{}", { status: 401 }));
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 2,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({ seatToken: "tok-abc", mySeat: 2 });
-
-    const pollPayload = {
-      seat: 2,
-      autoPick: true,
-      displayName: null,
-      queue: [{ mode: "pause" as const, cards: [{ id: 9, name: "Force of Will" }] }],
-      floatedCards: [],
-    };
-
-    // Two consecutive poll deliveries — autoPickInFlight should block the second
-    _applyMeDataForTest(pollPayload);
-    _applyMeDataForTest(pollPayload);
-    await new Promise((r) => setTimeout(r, 0));
-
-    resolveFetch();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Mid-turn enable: toggleAutoPick while already my turn fires auto-pick
-// ---------------------------------------------------------------------------
-describe("liveStore — toggleAutoPick mid-turn", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("fires auto-pick when autoPick is enabled while already my turn", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(
-          JSON.stringify({
-            pickedCard: null,
-            autoPickDisabled: false,
-            phaseChanged: false,
-            newPhase: null,
-          }),
-          { status: 200 }
-        );
-      }
-      // seat-settings PUT
-      return new Response("{}", { status: 200 });
-    });
-    vi.spyOn(useDraftStore.getState(), "refreshNow").mockResolvedValue();
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 1,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 1,
-      // autoPick starts false — it's already my turn but no trigger fires
-      autoPick: false,
-      isMyTurn: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 7, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    // Enable auto-pick while it's already my turn — toggleAutoPick calls recomputePicking
-    await useLiveStore.getState().toggleAutoPick();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter(
-      (c) =>
-        String(c[0]).includes("/pick") && JSON.parse((c[1]?.body as string) ?? "{}").auto === true
-    );
-    expect(pickCalls).toHaveLength(1);
-  });
-
-  it("does NOT fire auto-pick when autoPick is disabled while my turn (toggle off)", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input).includes("/pick")) {
-        return new Response(
-          JSON.stringify({
-            pickedCard: null,
-            autoPickDisabled: false,
-            phaseChanged: false,
-            newPhase: null,
-          }),
-          { status: 200 }
-        );
-      }
-      // seat-settings PUT
-      return new Response("{}", { status: 200 });
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useDraftStore.setState({
-      liveDraftStatus: {
-        latestPickN: 0,
-        nextSeat: 2,
-        recentPicks: [],
-        matchCount: 0,
-        totalMatches: 0,
-      },
-      board: {
-        phase: "drafting",
-        numSeats: 4,
-        picksPerPlayer: 6,
-        doublePickAfterRound: null,
-        picks: [],
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      mySeat: 2,
-      autoPick: true,
-      isMyTurn: true,
-      queue: [{ mode: "pause", cards: [{ cardId: 8, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
-    });
-
-    // Disable auto-pick — recomputePicking fires but autoPick is now false
-    await useLiveStore.getState().toggleAutoPick();
-    await new Promise((r) => setTimeout(r, 0));
-
-    const pickCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/pick"));
-    expect(pickCalls).toHaveLength(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Deck builder: dispatchDeck
 // ---------------------------------------------------------------------------
 describe("liveStore — dispatchDeck", () => {
@@ -3174,10 +1521,7 @@ describe("liveStore — draft-switch auth reset", () => {
     useLiveStore.setState({
       seatToken: "tok-draft1",
       mySeat: 3,
-      autoPick: false,
       displayName: "Alice",
-      queue: [{ mode: "pause", cards: [{ cardId: 10, cardName: "Bolt" }] }],
-      queuedCardCounts: new Map([["Bolt", 1]]),
       floatedCards: ["Counterspell"],
       floatedCardsSet: new Set(["Counterspell"]),
     });
@@ -3195,8 +1539,6 @@ describe("liveStore — draft-switch auth reset", () => {
     const s = useLiveStore.getState();
     expect(s.mySeat).toBe(null);
     expect(s.displayName).toBe(null);
-    expect(s.autoPick).toBe(true);
-    expect(s.queue).toEqual([]);
     expect(s.floatedCards).toEqual([]);
   });
 
@@ -3211,7 +1553,7 @@ describe("liveStore — draft-switch auth reset", () => {
 
     // Stub fetch for fetchMySeat
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 5, autoPick: true, displayName: "Bob" }), { status: 200 })
+      new Response(JSON.stringify({ seat: 5, displayName: "Bob" }), { status: 200 })
     );
 
     // Switch to draft-2
@@ -3225,9 +1567,9 @@ describe("liveStore — draft-switch auth reset", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Poll cycle = 1 request (Task 24: queue/float folded into /live)
+// Poll cycle = 1 request (floats and seat identity folded into /live)
 // ---------------------------------------------------------------------------
-describe("liveStore — per-seat data from /live poll (Task 24)", () => {
+describe("liveStore — per-seat data from /live poll", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -3237,13 +1579,13 @@ describe("liveStore — per-seat data from /live poll (Task 24)", () => {
     vi.restoreAllMocks();
   });
 
-  it("does NOT call separate /queue or /float endpoints when pollCount increments", async () => {
+  it("does NOT call a separate /float endpoint when pollCount increments", async () => {
     useDraftStore.setState({ activeDraft: "draft-1" });
     useLiveStore.setState({ seatToken: "tok-abc", mySeat: 2 });
 
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(JSON.stringify({ queue: [] }), { status: 200 }));
+      .mockResolvedValue(new Response(JSON.stringify({ cards: [] }), { status: 200 }));
 
     // Increment pollCount (simulating a poll cycle completing)
     useDraftStore.setState({ pollCount: 1 });
@@ -3251,51 +1593,43 @@ describe("liveStore — per-seat data from /live poll (Task 24)", () => {
     // Let subscriptions fire
     await new Promise((r) => setTimeout(r, 0));
 
-    // The old separate /queue and /float requests must NOT be made — they are
-    // now replaced by the `me` field in the /live response.
+    // Floats arrive in the `me` field of the /live response, never from a
+    // separate /float request per poll.
     const urls = fetchSpy.mock.calls.map((call) => call[0]);
-    expect(urls).not.toContain("/api/drafts/draft-1/queue");
     expect(urls).not.toContain("/api/drafts/draft-1/float");
   });
 
-  it("applies queue from me field in /live response without separate fetch", () => {
+  it("applies floats and display name from me field in /live response without separate fetch", () => {
     useLiveStore.setState({ mySeat: 3 });
 
-    const incomingQueue = [{ mode: "pause", cards: [{ id: 42, name: "Lightning Bolt" }] }];
     _applyMeDataForTest({
       seat: 3,
-      autoPick: true,
       displayName: "Alice",
-      queue: incomingQueue,
       floatedCards: ["Counterspell"],
     });
 
     const state = useLiveStore.getState();
-    expect(state.queue).toHaveLength(1);
-    expect(state.queue[0].cards[0].cardName).toBe("Lightning Bolt");
     expect(state.floatedCards).toEqual(["Counterspell"]);
-    expect(state.autoPick).toBe(true);
+    expect(state.floatedCardsSet.has("Counterspell")).toBe(true);
     expect(state.displayName).toBe("Alice");
   });
 
-  it("deep-compare keeps queue reference stable when content is unchanged", () => {
-    const originalQueue = [{ mode: "pause" as const, cards: [{ cardId: 1, cardName: "Bolt" }] }];
+  it("keeps floatedCards reference stable when content is unchanged", () => {
+    const originalFloats = ["Bolt"];
     useLiveStore.setState({
       mySeat: 1,
-      queue: originalQueue,
-      queuedCardCounts: new Map([["Bolt", 1]]),
+      floatedCards: originalFloats,
+      floatedCardsSet: new Set(originalFloats),
     });
 
     _applyMeDataForTest({
       seat: 1,
-      autoPick: false,
       displayName: null,
-      queue: [{ mode: "pause", cards: [{ id: 1, name: "Bolt" }] }],
-      floatedCards: [],
+      floatedCards: ["Bolt"],
     });
 
     // Reference must be stable when content is identical
-    expect(useLiveStore.getState().queue).toBe(originalQueue);
+    expect(useLiveStore.getState().floatedCards).toBe(originalFloats);
   });
 
   it("resolves mySeat from first poll me response when mySeat is null", () => {
@@ -3303,9 +1637,7 @@ describe("liveStore — per-seat data from /live poll (Task 24)", () => {
 
     _applyMeDataForTest({
       seat: 5,
-      autoPick: true,
       displayName: "Bob",
-      queue: [],
       floatedCards: [],
     });
 
@@ -3313,18 +1645,16 @@ describe("liveStore — per-seat data from /live poll (Task 24)", () => {
   });
 
   it("skips applying me when seat does not match resolved mySeat", () => {
-    useLiveStore.setState({ mySeat: 2, queue: [] });
+    useLiveStore.setState({ mySeat: 2, floatedCards: [] });
 
     _applyMeDataForTest({
       seat: 7, // wrong seat
-      autoPick: true,
       displayName: null,
-      queue: [{ mode: "pause", cards: [{ id: 99, name: "Force of Will" }] }],
-      floatedCards: [],
+      floatedCards: ["Force of Will"],
     });
 
-    // Queue must not be updated when seat doesn't match
-    expect(useLiveStore.getState().queue).toHaveLength(0);
+    // Floats must not be updated when seat doesn't match
+    expect(useLiveStore.getState().floatedCards).toHaveLength(0);
   });
 });
 
@@ -3867,7 +2197,7 @@ describe("liveStore — idle poll cycles produce zero deck-state PUTs", () => {
     // Record the deckState reference before polls start
     const deckStateRef = useLiveStore.getState().deckState;
 
-    // Simulate 3 poll cycles via pollCount increments (fetchQueue/fetchFloat fire on each)
+    // Simulate 3 poll cycles via pollCount increments
     useDraftStore.setState({ pollCount: 1 });
     await vi.advanceTimersByTimeAsync(0);
     useDraftStore.setState({ pollCount: 2 });
@@ -3984,7 +2314,6 @@ describe("liveStore — syncDeckWithPicks", () => {
       viewingSharedDeck: false,
       mySeat: 2,
       floatedCards: [],
-      queue: [],
     });
     showLoadedDeck(2);
     useCardStore.setState({
@@ -4001,14 +2330,13 @@ describe("liveStore — syncDeckWithPicks", () => {
     expect(allCards).toContain("Counterspell");
   });
 
-  it("auth-gated: excludes floated/queued cards when mySeat !== selectedSeat", () => {
+  it("auth-gated: excludes floated cards when mySeat !== selectedSeat", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
       mySeat: 1, // authed as seat 1
-      floatedCards: ["Force of Will"],
-      queue: [{ mode: "pause", cards: [{ cardId: 9, cardName: "Brainstorm" }] }],
+      floatedCards: ["Force of Will", "Brainstorm"],
     });
     // Viewing seat 2's deck — not authed
     showLoadedDeck(2);
@@ -4025,14 +2353,13 @@ describe("liveStore — syncDeckWithPicks", () => {
     expect(allCards).not.toContain("Brainstorm");
   });
 
-  it("auth-gated: includes floated/queued cards when mySeat === selectedSeat", () => {
+  it("auth-gated: includes floated cards when mySeat === selectedSeat", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
       mySeat: 3,
-      floatedCards: ["Force of Will"],
-      queue: [{ mode: "flow-through", cards: [{ cardId: 5, cardName: "Brainstorm" }] }],
+      floatedCards: ["Force of Will", "Brainstorm"],
     });
     showLoadedDeck(3);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
@@ -4047,14 +2374,13 @@ describe("liveStore — syncDeckWithPicks", () => {
     expect(allCards).toContain("Brainstorm");
   });
 
-  it("deduplicates speculative cards: a card queued AND floated counts once", () => {
+  it("deduplicates speculative cards: a card floated twice counts once", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
       mySeat: 4,
-      floatedCards: ["Brainstorm"], // also in queue
-      queue: [{ mode: "flow-through", cards: [{ cardId: 5, cardName: "Brainstorm" }] }],
+      floatedCards: ["Brainstorm", "Brainstorm"],
     });
     showLoadedDeck(4);
     useCardStore.setState({ seatCardList: [], scryfallDataMap: new Map() });
@@ -4068,17 +2394,16 @@ describe("liveStore — syncDeckWithPicks", () => {
     expect(brainstormCount).toBe(1); // deduplicated to one copy
   });
 
-  it("deduplicates speculative cards against picks: queued card already picked counts once", () => {
+  it("deduplicates speculative cards against picks: floated card already picked counts once", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
       mySeat: 5,
-      floatedCards: [],
-      queue: [{ mode: "flow-through", cards: [{ cardId: 1, cardName: "Lightning Bolt" }] }],
+      floatedCards: ["Lightning Bolt"],
     });
     showLoadedDeck(5);
-    // Lightning Bolt is both picked AND in queue
+    // Lightning Bolt is both picked AND floated
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -4087,7 +2412,7 @@ describe("liveStore — syncDeckWithPicks", () => {
     const { deckState } = useLiveStore.getState();
     const allCards = Object.values(deckState.zones.deck).flat();
     const boltCount = allCards.filter((c) => c === "Lightning Bolt").length;
-    expect(boltCount).toBe(1); // pick wins, queue dedup removes the speculative copy
+    expect(boltCount).toBe(1); // pick wins, dedup removes the speculative copy
   });
 });
 
@@ -4316,10 +2641,7 @@ describe("liveStore — viewing another seat's deck", () => {
         return new Response(JSON.stringify(ownDeck), { status: 200 });
       }
       if (url.endsWith("/me")) {
-        return new Response(
-          JSON.stringify({ seat: OWN_SEAT, autoPick: false, displayName: null }),
-          { status: 200 }
-        );
+        return new Response(JSON.stringify({ seat: OWN_SEAT, displayName: null }), { status: 200 });
       }
       return new Response("{}", { status: 500 });
     });

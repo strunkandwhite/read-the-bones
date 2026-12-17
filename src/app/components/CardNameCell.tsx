@@ -8,16 +8,9 @@ interface CardNameCellProps {
   cubeCopies?: number;
   remainingCopies?: number;
   cardStatus: CardStatus;
-  queuePosition?: number;
 }
 
-export function CardNameCell({
-  card,
-  cubeCopies,
-  remainingCopies,
-  cardStatus,
-  queuePosition,
-}: CardNameCellProps) {
+export function CardNameCell({ card, cubeCopies, remainingCopies, cardStatus }: CardNameCellProps) {
   const imageUri = card.scryfall?.imageUri;
   const accentColor = cardStatus === "picked" ? "rgb(16 185 129)" : undefined;
 
@@ -68,7 +61,7 @@ export function CardNameCell({
           </span>
         )}
         {/* Status icon */}
-        <CardStatusIcon status={cardStatus} queuePosition={queuePosition} />
+        <CardStatusIcon status={cardStatus} />
       </div>
     </div>
   );

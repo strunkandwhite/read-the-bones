@@ -99,7 +99,7 @@ test.describe("Season view", () => {
 
     await expect(seasonView(page)).toBeVisible();
     await page.getByLabel("Close season standings").click();
-    await expect(page.getByLabel("Pod View — gamma, Seat 3").or(page.getByLabel("Your Pick!"))).toBeVisible();
+    await expect(page.getByLabel("Pod View — gamma, Seat 3")).toBeVisible();
   });
 
   test("an opted-out player has a record but no deck", async ({ page }) => {
