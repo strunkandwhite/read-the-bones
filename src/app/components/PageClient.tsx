@@ -37,7 +37,7 @@ import { useHydration } from "../stores/hydration";
 import { useDraftStore } from "../stores/draftStore";
 import { useCardStore } from "../stores/cardStore";
 import { useLiveStore } from "../stores/liveStore";
-import { useIsAuthed, useMyDeckCardNames } from "../stores/selectors";
+import { useMyDeckCardNames } from "../stores/selectors";
 // Explicit cross-store wiring — ensures initialization order is documented.
 // All stores are initialized by this import chain.
 import "../stores/wiring";
@@ -87,7 +87,6 @@ export function PageClient({
   const setDeckBuilderActive = useLiveStore((s) => s.setDeckBuilderActive);
   const boardPhase = useDraftStore((s) => s.board?.phase);
 
-  const isAuthed = useIsAuthed();
   const myDeckCardNames = useMyDeckCardNames();
   const deckBuilderActive = useLiveStore((s) => s.deckBuilderActive);
 
@@ -174,12 +173,12 @@ export function PageClient({
     [boardPhase, activeDraft, selectCard]
   );
 
-  // When deck filter is active (mobile), show only picked/floated cards
-  // Automatically deactivates when not authed (e.g., switching seats)
+  // When deck filter is active (mobile), show only picked/floated cards.
+  // Has no effect while no seat is selected.
   const deckFilteredCards = useMemo(() => {
-    if (!deckFilterActive || !isAuthed) return searchFilteredCards;
+    if (!deckFilterActive || selectedSeat === null) return searchFilteredCards;
     return searchFilteredCards.filter((c) => myDeckCardNames.has(c.cardName));
-  }, [deckFilterActive, isAuthed, searchFilteredCards, myDeckCardNames]);
+  }, [deckFilterActive, selectedSeat, searchFilteredCards, myDeckCardNames]);
 
   return (
     <div className="min-h-dvh bg-zinc-50 dark:bg-zinc-950">

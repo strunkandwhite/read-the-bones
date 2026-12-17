@@ -16,7 +16,9 @@ import { createEmptyDeckState } from "@/core/deckBuilder";
 
 // Mock child components to simplify rendering
 vi.mock("./CardTable", () => ({
-  CardTable: () => <div data-testid="card-table" />,
+  CardTable: ({ cards }: { cards: { cardName: string }[] }) => (
+    <div data-testid="card-table">{cards.map((card) => card.cardName).join(",")}</div>
+  ),
 }));
 vi.mock("./ColorFilter", () => ({
   ColorFilter: () => <div data-testid="color-filter" />,
@@ -330,5 +332,81 @@ describe("PageClient", () => {
     expect(emptyState.length).toBeGreaterThan(0);
 
     localStorage.removeItem("activeDraft");
+  });
+
+  describe("Deck Builder button on a phone", () => {
+    const shownCards = () => screen.getByTestId("card-table").textContent;
+
+    async function renderWithSeat3() {
+      const cardNames = ["Lightning Bolt", "Counterspell", "Brainstorm"];
+      const props = makeTestProps({
+        cards: cardNames.map((cardName) => ({ ...makeTestProps().initialCardData.cards[0], cardName })),
+      });
+      const board = {
+        latestPickN: 1,
+        nextSeat: null,
+        recentPicks: [],
+        matchCount: 0,
+        totalMatches: 6,
+        picks: [
+          {
+            pickN: 1,
+            seat: 3,
+            cardName: "Lightning Bolt",
+            oracleId: "bolt",
+            colorIdentity: ["R"],
+            manaCost: "{R}",
+          },
+        ],
+        numSeats: 4,
+        picksPerPlayer: 2,
+        doublePickAfterRound: null,
+        phase: "playing",
+        seatNames: {},
+        bannedCards: [],
+        isSheetDraft: true,
+        redactedSeats: [],
+      };
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const body = String(input).includes("/live") ? board : props.initialCardData;
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      });
+      localStorage.setItem("hideTaken", "false");
+      localStorage.setItem("activeDraft", "draft-c");
+      localStorage.setItem("selectedSeats", JSON.stringify({ "draft-c": 3 }));
+      Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
+
+      await act(async () => {
+        render(<PageClient {...props} />);
+      });
+      await act(async () => {
+        await useDraftStore.getState().refreshNow();
+        useLiveStore.setState({ floatedCards: ["Counterspell"] });
+      });
+    }
+
+    afterEach(() => {
+      Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    });
+
+    it("filters the table to the seat's picks and added cards, and back", async () => {
+      await renderWithSeat3();
+      expect(shownCards()).toBe("Lightning Bolt,Counterspell,Brainstorm");
+
+      await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      expect(shownCards()).toBe("Lightning Bolt,Counterspell");
+
+      await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      expect(shownCards()).toBe("Lightning Bolt,Counterspell,Brainstorm");
+    });
+
+    it("filters nothing once no seat is selected", async () => {
+      await renderWithSeat3();
+      await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      expect(shownCards()).toBe("Lightning Bolt,Counterspell");
+
+      await act(async () => useDraftStore.getState().setSelectedSeat(null));
+      expect(shownCards()).toBe("Lightning Bolt,Counterspell,Brainstorm");
+    });
   });
 });
