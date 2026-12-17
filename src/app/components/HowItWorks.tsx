@@ -5,9 +5,9 @@ import { PodViewIcon, DeckBuilderIcon } from "./icons";
 
 /**
  * Collapsible "How it works" help section shown in the Settings panel.
- * Static content that orients players on the card list, deck builder, pod view,
- * and floats. Reuses the same icons players see in the toolbar and card table
- * as visual cues.
+ * Static content for people following a draft: the card list, deck builder,
+ * pod view, season view and Add to Deck Builder. Reuses the same icons people
+ * see in the toolbar and card table as visual cues.
  */
 export function HowItWorks() {
   return (
@@ -28,15 +28,14 @@ export function HowItWorks() {
 
       <div className="mt-3 space-y-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
         <p>
-          Read the Bones is a combined draft and stats app. Browse every card in the cube with stats
-          from past rotisserie drafts.
+          Read the Bones follows the cube&apos;s rotisserie drafts. Browse every card in the cube
+          with stats from past drafts, and watch a draft as it happens.
         </p>
 
         <p>
-          <span className="font-semibold text-zinc-700 dark:text-zinc-300">Your seat link.</span>{" "}
-          Each player gets a unique link to log in to a seat. Don&apos;t share it. Once you visit
-          it, that device remembers your seat, and you won&apos;t need the link again unless you log
-          in somewhere else.
+          <span className="font-semibold text-zinc-700 dark:text-zinc-300">Following a draft.</span>{" "}
+          Open Settings and choose a draft under Draft view. To follow one player, choose their seat
+          next to it.
         </p>
 
         <div>
@@ -63,14 +62,18 @@ export function HowItWorks() {
               <DeckBuilderIcon className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
               <span>
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">Deck builder.</span>{" "}
-                The cards you&apos;ve picked and floated; build and share your decklist here.
+                The chosen seat&apos;s picks, laid out as a deck. Arrange them, add basic lands, and
+                share the decklist. On a phone, the Deck Builder button shows just those cards in
+                the card list instead.
               </span>
             </li>
             <li className="flex gap-2">
               <PodViewIcon className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
               <span>
-                <span className="font-medium text-zinc-700 dark:text-zinc-300">Pod view.</span> What
-                everyone has picked. After the draft, report match results here.
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">Pod view.</span>{" "}
+                Every seat&apos;s picks in one grid, then standings and match results once play
+                starts. Its Season button shows every pod drafted on the same day. Season standings,
+                here in Settings, does the same.
               </span>
             </li>
           </ul>
@@ -81,9 +84,21 @@ export function HowItWorks() {
             <CardStatusIcon status="picked" />
           </span>
           <span>
-            <span className="font-semibold text-zinc-700 dark:text-zinc-300">Privacy.</span> Your
-            picks are visible to everyone. Your floats are private.
+            <span className="font-semibold text-zinc-700 dark:text-zinc-300">Picks.</span> Drafting
+            happens in the draft&apos;s Google Sheet. New picks show up here within about a minute.
+            In the card list, the chosen seat&apos;s picks have this mark. To see them, turn off
+            Hide taken cards in Settings.
           </span>
+        </p>
+
+        <p>
+          <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+            Add to Deck Builder.
+          </span>{" "}
+          With a seat chosen, click a card in the card list and press Add to Deck Builder. The card
+          joins that seat&apos;s deck builder as one you hope to get. It is saved only in this
+          browser. If the seat picks it, it stays as a pick. If other seats take every copy, it
+          leaves the deck builder.
         </p>
       </div>
     </details>

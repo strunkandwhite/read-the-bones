@@ -17,10 +17,8 @@ vi.mock("@/core/db/queries/picks", () => ({
 }));
 
 const mockGetSeatDisplayNames = vi.fn();
-const mockResolveToken = vi.fn();
-vi.mock("@/core/db/queries/seatTokens", () => ({
+vi.mock("@/core/db/queries/seatNames", () => ({
   getSeatDisplayNames: (...args: unknown[]) => mockGetSeatDisplayNames(...args),
-  resolveToken: (...args: unknown[]) => mockResolveToken(...args),
 }));
 
 const mockGetMatchCount = vi.fn();
@@ -36,11 +34,6 @@ vi.mock("@/core/db/queries/helpers", async (importOriginal) => {
     getOptedOutSeats: (...args: unknown[]) => mockGetOptedOutSeats(...args),
   };
 });
-
-const mockGetFloatedCards = vi.fn();
-vi.mock("@/core/db/queries/floatedCards", () => ({
-  getFloatedCards: (...args: unknown[]) => mockGetFloatedCards(...args),
-}));
 
 function makeRequest(url: string, headers?: Record<string, string>) {
   return new NextRequest(new URL(url, "http://localhost:3000"), { headers });
@@ -70,8 +63,6 @@ describe("GET /api/drafts/[id]/live", () => {
     // Default: no opted-out seats, default sig (no short-circuit unless client echoes it)
     mockGetOptedOutSeats.mockResolvedValue(new Set<number>());
     mockGetLiveStateSig.mockResolvedValue(DEFAULT_SIG);
-    // Default: no token resolution (unauthenticated)
-    mockResolveToken.mockResolvedValue(null);
   });
 
   it("returns merged status + board data", async () => {
@@ -123,6 +114,26 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.bannedCards).toEqual([]);
     // Sig included for short-circuit
     expect(body.liveSig).toBe(DEFAULT_SIG.sig);
+  });
+
+  it("returns the player names of a draft with no sheet, and nothing per-seat", async () => {
+    mockDraftMeta({ sheet_id: null });
+    mockGetRecentPicks.mockResolvedValueOnce([]);
+    mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice", "3": "Carol" });
+    mockGetMatchCount.mockResolvedValueOnce(0);
+    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
+
+    // A browser that once held a seat link may still send its old header.
+    const res = await GET(
+      makeRequest("http://localhost:3000/api/drafts/test/live", { "X-Seat-Token": "old-token" }),
+      { params: Promise.resolve({ id: "test" }) }
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.seatNames).toEqual({ "1": "Alice", "3": "Carol" });
+    expect(body).not.toHaveProperty("me");
+    expect(body).not.toHaveProperty("isSheetDraft");
   });
 
   it("returns 404 for unknown draft", async () => {
@@ -316,7 +327,7 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(mockGetSeatDisplayNames).not.toHaveBeenCalled();
   });
 
-  it("does NOT short-circuit when since matches but sig differs (seat rename)", async () => {
+  it("does NOT short-circuit when since matches but sig differs (seat name change)", async () => {
     mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|2|Alice:Charlie" });
     mockExecute.mockResolvedValueOnce({
       rows: [{ phase: "drafting", num_seats: 4, picks_per_player: 5, banned_cards: null }],
@@ -326,7 +337,7 @@ describe("GET /api/drafts/[id]/live", () => {
     mockGetMatchCount.mockResolvedValueOnce(2);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
 
-    // Client sends the OLD sig (before rename)
+    // Client sends the OLD sig (before the name change)
     const res = await GET(
       makeRequest(
         `http://localhost:3000/api/drafts/test/live?since=5&sig=${encodeURIComponent("drafting|2|Alice:Bob")}`
@@ -435,146 +446,5 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.latestPickN).toBe(5);
     // Full payload includes liveSig for client to cache
     expect(body.liveSig).toBe("drafting|0|");
-  });
-
-  // -------------------------------------------------------------------------
-  // Per-seat `me` data (Task 24)
-  // -------------------------------------------------------------------------
-
-  it("includes me field with floatedCards for valid token request", async () => {
-    mockResolveToken.mockResolvedValueOnce({
-      draftId: "test",
-      seat: 3,
-      displayName: "Alice",
-    });
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|0|Alice~2" });
-    mockDraftMeta();
-    mockGetRecentPicks.mockResolvedValueOnce([]);
-    mockGetSeatDisplayNames.mockResolvedValueOnce({ "3": "Alice" });
-    mockGetMatchCount.mockResolvedValueOnce(0);
-    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-    mockGetFloatedCards.mockResolvedValueOnce(["Lightning Bolt"]);
-
-    const res = await GET(
-      makeRequest("http://localhost:3000/api/drafts/test/live", { "X-Seat-Token": "valid-token" }),
-      { params: Promise.resolve({ id: "test" }) }
-    );
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.me).toEqual({
-      seat: 3,
-      displayName: "Alice",
-      floatedCards: ["Lightning Bolt"],
-    });
-    // getLiveStateSig was called with the authenticated seat
-    expect(mockGetLiveStateSig).toHaveBeenCalledWith(expect.anything(), "test", 3);
-  });
-
-  it("does not include me field when no token provided (unauthenticated)", async () => {
-    // mockResolveToken returns null by default (set in beforeEach)
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
-    mockDraftMeta();
-    mockGetRecentPicks.mockResolvedValueOnce([]);
-    mockGetSeatDisplayNames.mockResolvedValueOnce({});
-    mockGetMatchCount.mockResolvedValueOnce(0);
-    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-
-    const res = await GET(makeRequest("http://localhost:3000/api/drafts/test/live"), {
-      params: Promise.resolve({ id: "test" }),
-    });
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.me).toBeUndefined();
-    // getLiveStateSig called without seat (no per-seat marker)
-    expect(mockGetLiveStateSig).toHaveBeenCalledWith(expect.anything(), "test", undefined);
-    // Floats were NOT fetched
-    expect(mockGetFloatedCards).not.toHaveBeenCalled();
-  });
-
-  it("does not include me field for invalid token (no 401 — route stays public)", async () => {
-    mockResolveToken.mockResolvedValueOnce(null); // token invalid
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
-    mockDraftMeta();
-    mockGetRecentPicks.mockResolvedValueOnce([]);
-    mockGetSeatDisplayNames.mockResolvedValueOnce({});
-    mockGetMatchCount.mockResolvedValueOnce(0);
-    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-
-    const res = await GET(
-      makeRequest("http://localhost:3000/api/drafts/test/live", { "X-Seat-Token": "bad-token" }),
-      { params: Promise.resolve({ id: "test" }) }
-    );
-    const body = await res.json();
-
-    // Must be 200, not 401 — the route is public
-    expect(res.status).toBe(200);
-    expect(body.me).toBeUndefined();
-    expect(mockGetFloatedCards).not.toHaveBeenCalled();
-  });
-
-  it("does not include me field when token is for a different draft", async () => {
-    mockResolveToken.mockResolvedValueOnce({
-      draftId: "other-draft", // different draft
-      seat: 1,
-      displayName: null,
-    });
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
-    mockDraftMeta();
-    mockGetRecentPicks.mockResolvedValueOnce([]);
-    mockGetSeatDisplayNames.mockResolvedValueOnce({});
-    mockGetMatchCount.mockResolvedValueOnce(0);
-    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-
-    const res = await GET(
-      makeRequest("http://localhost:3000/api/drafts/test/live", {
-        "X-Seat-Token": "cross-draft-token",
-      }),
-      { params: Promise.resolve({ id: "test" }) }
-    );
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.me).toBeUndefined();
-    expect(mockGetFloatedCards).not.toHaveBeenCalled();
-  });
-
-  it("per-seat sig breaks short-circuit when cross-device float change detected", async () => {
-    // Client sends sig that was computed without the per-seat marker;
-    // server now has a per-seat marker appended (floats changed on another device)
-    const clientSig = "drafting|0|Alice"; // old sig without per-seat marker
-    const serverSig = "drafting|0|Alice~3"; // new sig with per-seat marker
-
-    mockResolveToken.mockResolvedValueOnce({
-      draftId: "test",
-      seat: 2,
-      displayName: "Alice",
-    });
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: serverSig });
-    mockDraftMeta();
-    mockGetRecentPicks.mockResolvedValueOnce([]);
-    mockGetSeatDisplayNames.mockResolvedValueOnce({ "2": "Alice" });
-    mockGetMatchCount.mockResolvedValueOnce(0);
-    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-    mockGetFloatedCards.mockResolvedValueOnce(["Sol Ring", "Mox Pearl", "Black Lotus"]);
-
-    // Client echoes the old sig (without per-seat marker) — must NOT short-circuit
-    const res = await GET(
-      makeRequest(
-        `http://localhost:3000/api/drafts/test/live?since=5&sig=${encodeURIComponent(clientSig)}`,
-        { "X-Seat-Token": "seat-token" }
-      ),
-      { params: Promise.resolve({ id: "test" }) }
-    );
-    const body = await res.json();
-
-    // Must return full payload, not {unchanged: true}
-    expect(res.status).toBe(200);
-    expect(body.unchanged).toBeUndefined();
-    expect(body.me).toBeDefined();
-    expect(body.me.floatedCards).toHaveLength(3);
-    // liveSig in response is the new server sig (includes per-seat marker)
-    expect(body.liveSig).toBe(serverSig);
   });
 });

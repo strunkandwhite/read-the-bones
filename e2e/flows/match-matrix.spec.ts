@@ -14,7 +14,7 @@ const playingBoard = {
 test.describe("Match matrix and standings", () => {
   test.beforeEach(async ({ page }) => {
     await rememberSelection(page, { draftId: "gamma", seat: 3 });
-    await createMockContext(page, "sheet-draft", {
+    await createMockContext(page, "draft", {
       liveBoard: playingBoard,
       standings: standingsWithMatches,
     });

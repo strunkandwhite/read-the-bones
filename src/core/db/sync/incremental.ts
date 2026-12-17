@@ -161,10 +161,6 @@ export async function applyChangedPicks(
  * Typos, abbreviations, and digital-set alternate names are expected and
  * handled gracefully.
  *
- * Do NOT use this for names the server itself handed out (the float route).
- * Those are canonical and must use resolveCardId in core/db/queries/cards.ts —
- * fuzzy matching there would risk silently recording the wrong card_id.
- *
  * For bulk CLI sync where per-name round-trips are too slow, use CardCache in
  * core/db/sync/card-cache.ts instead.
  *

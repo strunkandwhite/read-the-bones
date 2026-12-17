@@ -103,9 +103,6 @@ beforeEach(() => {
     timingPickOverride: null,
   });
   useLiveStore.setState({
-    seatToken: "test-token",
-    mySeat: 1,
-    displayName: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
     deckState: createEmptyDeckState("", 0),
@@ -181,9 +178,8 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
     expect(getStatus()).toBe("none");
   });
 
-  it("does not show floated status when user is not authed (mySeat !== selectedSeat)", async () => {
-    useDraftStore.setState({ selectedSeat: 1 });
-    useLiveStore.setState({ mySeat: 2 });
+  it("does not show floated status with no seat selected", async () => {
+    useDraftStore.setState({ selectedSeat: null });
 
     render(<StatusProbe cardName="Lightning Bolt" />);
 
@@ -194,7 +190,6 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
       });
     });
 
-    // mySeat(2) !== selectedSeat(1) → not authed → no floated status
     expect(getStatus()).toBe("none");
   });
 });
@@ -254,7 +249,6 @@ function draftBoard(overrides: Record<string, unknown> = {}) {
     phase: "drafting",
     seatNames: {},
     bannedCards: [],
-    isSheetDraft: false,
     redactedSeats: [],
     ...overrides,
   } as unknown as NonNullable<ReturnType<typeof useDraftStore.getState>["board"]>;

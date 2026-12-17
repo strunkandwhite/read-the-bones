@@ -12,7 +12,6 @@ import {
   insertSeatToken,
   insertMatch,
   insertPickEvent,
-  insertFloatedCard,
 } from "../__tests__/testDb";
 
 function createMockClient() {
@@ -186,10 +185,10 @@ describe("getPicksWithCardDetails", () => {
 // /live request in production.
 // ---------------------------------------------------------------------------
 
-// Seeds a draft that exercises all four inputs to the sig at once: a pick
-// history (latestPickN), phase + a match (phase|matchCount), multiple named
-// seats (seatNamesCsv), and a float for seat 3 (the per-seat marker).
-async function seedLiveDraftForSig(): Promise<Client> {
+// Seeds a draft that exercises all three inputs to the sig at once: a pick
+// history (latestPickN), phase + a match (phase|matchCount), and multiple
+// named seats (seatNamesCsv).
+async function seedDraftForSig(): Promise<Client> {
   const db = await createMemDb();
   await insertDraft(db, "d1", { phase: "drafting" });
   await insertSeatToken(db, "d1", 1, { displayName: "Alice" });
@@ -199,7 +198,6 @@ async function seedLiveDraftForSig(): Promise<Client> {
   for (let pickN = 1; pickN <= 5; pickN++) {
     await insertPickEvent(db, "d1", pickN, ((pickN - 1) % 3) + 1, 100 + pickN);
   }
-  await insertFloatedCard(db, "d1", 3, "Counterspell");
   return db;
 }
 
@@ -242,26 +240,12 @@ describe("getLiveStateSig", () => {
     expect(result.sig).toBe("drafting|0|Alice:Bob:");
   });
 
-  it("appends a per-seat freshness marker that changes on float changes", async () => {
-    const db = await createMemDb();
-    await insertDraft(db, "draft-1", { phase: "drafting" });
-    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice" });
-
-    const before = await getLiveStateSig(db, "draft-1", 1);
-    expect(before.sig).toBe("drafting|0|Alice~0");
-
-    await insertFloatedCard(db, "draft-1", 1, "Counterspell");
-    const after = await getLiveStateSig(db, "draft-1", 1);
-    expect(after.sig).toBe("drafting|0|Alice~1");
-    expect(after.sig).not.toBe(before.sig);
-  });
-
   it("produces a stable signature for a fixed draft state", async () => {
-    const client = await seedLiveDraftForSig();
-    const sig = await getLiveStateSig(client, "d1", 3);
-    expect(sig).toEqual(await getLiveStateSig(client, "d1", 3));
+    const client = await seedDraftForSig();
+    const sig = await getLiveStateSig(client, "d1");
+    expect(sig).toEqual(await getLiveStateSig(client, "d1"));
     // Pin the literal so a reordering that changes composition is caught.
-    expect(sig.sig).toMatchInlineSnapshot(`"drafting|1|Alice:Bob:Carol~1"`);
+    expect(sig.sig).toMatchInlineSnapshot(`"drafting|1|Alice:Bob:Carol"`);
   });
 
   it("produces distinct sigs for phase, match-count, and seat-name changes", async () => {

@@ -16,7 +16,6 @@ const board: BoardData = {
   phase: "playing",
   seatNames: {},
   bannedCards: [],
-  isSheetDraft: true,
   redactedSeats: [],
 };
 

@@ -10,17 +10,16 @@ import {
 } from "../helpers/assertions";
 import { expectCardVisible, scrollCardTable } from "../helpers/card-table";
 
-test.describe("Spectator (unauthenticated)", () => {
+test.describe("Seat view", () => {
   test.beforeEach(async ({ page }) => {
     // hideTaken defaults to true, which hides all taken cards from the card table.
-    // The branch now derives taken-card state from board.picks (populated by the
-    // first live poll) instead of from the slower /api/cards response, so taken
-    // cards are hidden sooner. Spectator tests need to see taken cards with "Picked"
-    // icons, so explicitly disable hide-taken for these tests.
+    // Taken-card state comes from board.picks (populated by the first live poll),
+    // and these tests need to see taken cards with "Picked" icons, so disable
+    // hide-taken for them.
     await page.addInitScript(() => {
       localStorage.setItem("hideTaken", "false");
     });
-    await createMockContext(page, "sheet-draft");
+    await createMockContext(page, "draft");
   });
 
   test("seat picks are highlighted in the card table", async ({ page }) => {
@@ -53,7 +52,10 @@ test.describe("Spectator (unauthenticated)", () => {
     // virtualizer's rendered window, then verify its Picked icon.
     await scrollCardTable(page, 9999);
     await expectCardVisible(page, "Elspeth, Knight-Errant");
-    const elspethRow = page.locator("tbody tr").filter({ hasText: "Elspeth, Knight-Errant" }).first();
+    const elspethRow = page
+      .locator("tbody tr")
+      .filter({ hasText: "Elspeth, Knight-Errant" })
+      .first();
     await expect(elspethRow.locator('[title="Picked"]')).toBeVisible();
   });
 
@@ -117,10 +119,7 @@ test.describe("Spectator (unauthenticated)", () => {
 
     // Verify seat 1's picks are marked as picked
     await expect(async () => {
-      const solRingRow = page
-        .locator("tbody tr")
-        .filter({ hasText: "Sol Ring" })
-        .first();
+      const solRingRow = page.locator("tbody tr").filter({ hasText: "Sol Ring" }).first();
       await expect(solRingRow.locator('[title="Picked"]')).toBeVisible();
     }).toPass({ timeout: 5000 });
 
@@ -133,28 +132,19 @@ test.describe("Spectator (unauthenticated)", () => {
     // Scalding Tarn is within the initial rendered window; Liliana is beyond it.
     // Check Tarn and verify Sol Ring is no longer "Picked" before scrolling away.
     await expect(async () => {
-      const tarnRow = page
-        .locator("tbody tr")
-        .filter({ hasText: "Scalding Tarn" })
-        .first();
+      const tarnRow = page.locator("tbody tr").filter({ hasText: "Scalding Tarn" }).first();
       await expect(tarnRow.locator('[title="Picked"]')).toBeVisible();
     }).toPass({ timeout: 5000 });
 
     // Sol Ring (row 1) is still in the rendered window at this point — verify it
     // no longer shows as "Picked" for seat 5 before scrolling down to Liliana.
-    const solRingRow = page
-      .locator("tbody tr")
-      .filter({ hasText: "Sol Ring" })
-      .first();
+    const solRingRow = page.locator("tbody tr").filter({ hasText: "Sol Ring" }).first();
     await expect(solRingRow.locator('[title="Picked"]')).toHaveCount(0);
 
     // Scroll to bring Liliana (row 26/40) into the virtualizer's rendered window.
     // Use a value past the midpoint to ensure Liliana is above the viewport center.
     await scrollCardTable(page, 9999);
-    const lilianaRow = page
-      .locator("tbody tr")
-      .filter({ hasText: "Liliana of the Veil" })
-      .first();
+    const lilianaRow = page.locator("tbody tr").filter({ hasText: "Liliana of the Veil" }).first();
     await expect(lilianaRow.locator('[title="Picked"]')).toBeVisible();
   });
 });

@@ -1,68 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import {
-  getLocalDeckMode,
   loadLocalFloats,
   saveLocalFloats,
   loadLocalDeckState,
   saveLocalDeckState,
 } from "./localDeck";
-import { useDraftStore, _resetPollingState, type BoardData } from "../draftStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
-
-function makeBoard(overrides: Partial<BoardData> = {}): BoardData {
-  return {
-    picks: [],
-    numSeats: 10,
-    picksPerPlayer: 45,
-    doublePickAfterRound: null,
-    phase: "drafting",
-    seatNames: {},
-    bannedCards: [],
-    isSheetDraft: true,
-    redactedSeats: [],
-    ...overrides,
-  };
-}
-
-describe("getLocalDeckMode", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    useDraftStore.getState().stopPolling();
-    _resetPollingState();
-    useDraftStore.setState({ activeDraft: null, selectedSeat: null, board: null });
-  });
-
-  afterEach(() => {
-    useDraftStore.getState().stopPolling();
-  });
-
-  it("is true for a sheet draft with a selected seat", () => {
-    // activeDraft and board are set in separate calls: the activeDraft
-    // subscription clears board on every switch, so a board set in the same
-    // call as activeDraft would be wiped straight back out.
-    useDraftStore.setState({ activeDraft: "sheet-1" });
-    useDraftStore.setState({ selectedSeat: 3, board: makeBoard() });
-    expect(getLocalDeckMode()).toBe(true);
-  });
-
-  it("is false for live drafts", () => {
-    useDraftStore.setState({ activeDraft: "live-1" });
-    useDraftStore.setState({ selectedSeat: 3, board: makeBoard({ isSheetDraft: false }) });
-    expect(getLocalDeckMode()).toBe(false);
-  });
-
-  it("is false with no seat selected", () => {
-    useDraftStore.setState({ activeDraft: "sheet-1" });
-    useDraftStore.setState({ selectedSeat: null, board: makeBoard() });
-    expect(getLocalDeckMode()).toBe(false);
-  });
-
-  it("is false before board data arrives", () => {
-    useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3, board: null });
-    expect(getLocalDeckMode()).toBe(false);
-  });
-});
 
 describe("local floats persistence", () => {
   beforeEach(() => localStorage.clear());

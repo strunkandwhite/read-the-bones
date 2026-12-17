@@ -50,7 +50,6 @@ function makeBoard(overrides: Partial<BoardData> = {}): BoardData {
     phase: "drafting",
     seatNames: {},
     bannedCards: [],
-    isSheetDraft: false,
     redactedSeats: [],
     ...overrides,
   };

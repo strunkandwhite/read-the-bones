@@ -6,8 +6,8 @@
  * so it mirrors the Scryfall API response shape — making round-trips lossless.
  *
  * This module owns the single definition of that serialization so all ingestion
- * paths (sync/index.ts syncPool, ingest/scryfall.ts backfill, and the live-draft
- * scripts) produce identical JSON.
+ * paths (sync/index.ts syncPool and ingest/scryfall.ts backfill) produce
+ * identical JSON.
  */
 
 import type { ScryCard } from "../../types";

@@ -4,7 +4,6 @@ import { useMemo, useRef, useEffect } from "react";
 import { buildPickMatrix } from "@/core/snakeDraft";
 import type { BoardData } from "@/app/stores/draftStore";
 import { DraftBoardCell } from "./DraftBoardCell";
-import { InlineEditableName } from "./InlineEditableName";
 
 const SEAT_COLORS = [
   "#e8c050",
@@ -21,7 +20,6 @@ const SEAT_COLORS = [
 
 interface DraftBoardMatrixProps {
   board: BoardData;
-  mySeat: number | null;
   nextPickN: number | null;
   /**
    * Furthest global pick position reached so far (from liveDraftStatus, not
@@ -31,16 +29,9 @@ interface DraftBoardMatrixProps {
    * (stay blank).
    */
   latestPickN: number | null;
-  onUpdateDisplayName?: (name: string) => Promise<void>;
 }
 
-export function DraftBoardMatrix({
-  board,
-  mySeat,
-  nextPickN,
-  latestPickN,
-  onUpdateDisplayName,
-}: DraftBoardMatrixProps) {
+export function DraftBoardMatrix({ board, nextPickN, latestPickN }: DraftBoardMatrixProps) {
   // Defensive: an older cached /live poll response may predate this field.
   const redactedSeats = board.redactedSeats ?? [];
   const matrix = useMemo(
@@ -109,8 +100,6 @@ export function DraftBoardMatrix({
           0%, 100% { border-color: #3b82f6; }
           50% { border-color: transparent; }
         }
-        .pencil-icon { opacity: 0; transition: opacity 0.15s; }
-        th:hover .pencil-icon { opacity: 0.5; }
       `}</style>
       <table className="w-max min-w-full border-collapse text-xs text-zinc-200">
         <thead>
@@ -120,17 +109,9 @@ export function DraftBoardMatrix({
               <th
                 key={seat}
                 className="min-w-[130px] px-1.5 py-1 text-center text-[11px] font-semibold"
-                style={{
-                  color: SEAT_COLORS[(seat - 1) % SEAT_COLORS.length],
-                  backgroundColor: mySeat === seat ? "rgba(59,130,246,0.1)" : undefined,
-                }}
+                style={{ color: SEAT_COLORS[(seat - 1) % SEAT_COLORS.length] }}
               >
-                <InlineEditableName
-                  currentName={board.seatNames[String(seat)] || `Seat ${seat}`}
-                  seatNumber={seat}
-                  isEditable={mySeat === seat && !!onUpdateDisplayName}
-                  onSave={onUpdateDisplayName ?? (async () => {})}
-                />
+                {board.seatNames[String(seat)] || `Seat ${seat}`}
               </th>
             ))}
           </tr>
@@ -205,7 +186,6 @@ export function DraftBoardMatrix({
                           cardName={pick?.cardName || null}
                           colorIdentity={pick?.colorIdentity ?? []}
                           isActive={isActive ?? false}
-                          isMyColumn={mySeat === seat}
                           isRedacted={redactedSeats.includes(seat)}
                           pickN={pick?.pickN}
                           latestPickN={latestPickN ?? undefined}

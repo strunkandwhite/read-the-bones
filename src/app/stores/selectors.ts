@@ -4,19 +4,6 @@ import { useDraftStore } from "./draftStore";
 import { isAwaitingCardDetails, useCardStore } from "./cardStore";
 import { useLiveStore } from "./liveStore";
 import { computeMyDeckCardNames } from "./computeMyDeckCardNames";
-import { getLocalDeckMode } from "./live/localDeck";
-
-export function getIsAuthed(): boolean {
-  const { mySeat } = useLiveStore.getState();
-  const { selectedSeat } = useDraftStore.getState();
-  return mySeat !== null && mySeat === selectedSeat;
-}
-
-export function useIsAuthed(): boolean {
-  const mySeat = useLiveStore((s) => s.mySeat);
-  const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  return mySeat !== null && mySeat === selectedSeat;
-}
 
 /**
  * True until the deck in the store belongs to the seat on screen and can be
@@ -44,21 +31,12 @@ export function useIsDeckLoading(): boolean {
   return useLiveStore(getIsDeckLoading);
 }
 
-/**
- * Reactive: true when the active draft is sheet-synced and a seat is selected
- * — the deck builder then persists locally (no tokens exist for sheet drafts).
- */
-export function useLocalDeckMode(): boolean {
-  const isSheetDraft = useDraftStore((s) => s.board?.isSheetDraft === true);
-  const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  return isSheetDraft && selectedSeat !== null;
-}
-
 export function getCardStatus(cardName: string): CardStatus {
   const { seatCardNames, takenCardNamesSet } = useCardStore.getState();
   const { floatedCardsSet } = useLiveStore.getState();
+  const { selectedSeat } = useDraftStore.getState();
 
-  if ((getIsAuthed() || getLocalDeckMode()) && floatedCardsSet.has(cardName)) return "floated";
+  if (selectedSeat !== null && floatedCardsSet.has(cardName)) return "floated";
   // Must come before takenCardNamesSet so your own pick always shows the green checkmark.
   if (seatCardNames?.has(cardName)) return "picked";
   // "taken": all copies exhausted globally — no actions possible
@@ -78,16 +56,12 @@ export function useCardStatuses(cardNames: readonly string[]): Map<string, CardS
   const floatedCardsSet = useLiveStore((s) => s.floatedCardsSet);
   const seatCardNames = useCardStore((s) => s.seatCardNames);
   const takenCardNamesSet = useCardStore((s) => s.takenCardNamesSet);
-  const mySeat = useLiveStore((s) => s.mySeat);
-  const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  const isAuthed = mySeat !== null && mySeat === selectedSeat;
-  const isSheetDraft = useDraftStore((s) => s.board?.isSheetDraft === true);
-  const localDeckMode = isSheetDraft && selectedSeat !== null;
+  const hasSeat = useDraftStore((s) => s.selectedSeat !== null);
 
   return useMemo(() => {
     const map = new Map<string, CardStatus>();
     for (const cardName of cardNames) {
-      if ((isAuthed || localDeckMode) && floatedCardsSet.has(cardName)) {
+      if (hasSeat && floatedCardsSet.has(cardName)) {
         map.set(cardName, "floated");
       } else if (seatCardNames?.has(cardName)) {
         map.set(cardName, "picked");
@@ -98,7 +72,7 @@ export function useCardStatuses(cardNames: readonly string[]): Map<string, CardS
       }
     }
     return map;
-  }, [cardNames, isAuthed, localDeckMode, floatedCardsSet, seatCardNames, takenCardNamesSet]);
+  }, [cardNames, hasSeat, floatedCardsSet, seatCardNames, takenCardNamesSet]);
 }
 
 /**
@@ -110,19 +84,15 @@ export function useCardStatus(cardName: string | null): CardStatus {
   const floatedCardsSet = useLiveStore((s) => s.floatedCardsSet);
   const seatCardNames = useCardStore((s) => s.seatCardNames);
   const takenCardNamesSet = useCardStore((s) => s.takenCardNamesSet);
-  const mySeat = useLiveStore((s) => s.mySeat);
-  const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  const isAuthed = mySeat !== null && mySeat === selectedSeat;
-  const isSheetDraft = useDraftStore((s) => s.board?.isSheetDraft === true);
-  const localDeckMode = isSheetDraft && selectedSeat !== null;
+  const hasSeat = useDraftStore((s) => s.selectedSeat !== null);
 
   return useMemo((): CardStatus => {
     if (!cardName) return "none";
-    if ((isAuthed || localDeckMode) && floatedCardsSet.has(cardName)) return "floated";
+    if (hasSeat && floatedCardsSet.has(cardName)) return "floated";
     if (seatCardNames?.has(cardName)) return "picked";
     if (takenCardNamesSet?.has(cardName)) return "taken";
     return "none";
-  }, [cardName, isAuthed, localDeckMode, floatedCardsSet, seatCardNames, takenCardNamesSet]);
+  }, [cardName, hasSeat, floatedCardsSet, seatCardNames, takenCardNamesSet]);
 }
 
 export function getImageUrl(cardName: string | null): string | undefined {
@@ -131,7 +101,8 @@ export function getImageUrl(cardName: string | null): string | undefined {
 }
 
 /**
- * Canonical "my deck cards" union: picks + floats, auth-gated, deduplicated.
+ * Canonical "my deck cards" union: picks + floats, deduplicated. Floats count
+ * only while a seat is selected.
  *
  * Delegates to computeMyDeckCardNames (pure function, no store imports) so
  * this selector and liveStore.ts can both call the same logic without a
@@ -142,11 +113,12 @@ export function getImageUrl(cardName: string | null): string | undefined {
 export function getMyDeckCardNames(): Set<string> {
   const { seatCardList } = useCardStore.getState();
   const { floatedCards } = useLiveStore.getState();
+  const { selectedSeat } = useDraftStore.getState();
 
   return new Set(
     computeMyDeckCardNames({
       picks: seatCardList ?? [],
-      showFloats: getIsAuthed() || getLocalDeckMode(),
+      showFloats: selectedSeat !== null,
       floatedCards,
     })
   );
@@ -158,19 +130,17 @@ export function getMyDeckCardNames(): Set<string> {
 export function useMyDeckCardNames(): Set<string> {
   const seatCardList = useCardStore((s) => s.seatCardList);
   const floatedCards = useLiveStore((s) => s.floatedCards);
-  const mySeat = useLiveStore((s) => s.mySeat);
-  const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  const isSheetDraft = useDraftStore((s) => s.board?.isSheetDraft === true);
+  const hasSeat = useDraftStore((s) => s.selectedSeat !== null);
 
-  return useMemo(() => {
-    const isAuthed = mySeat !== null && mySeat === selectedSeat;
-    const localDeckMode = isSheetDraft && selectedSeat !== null;
-    return new Set(
-      computeMyDeckCardNames({
-        picks: seatCardList ?? [],
-        showFloats: isAuthed || localDeckMode,
-        floatedCards,
-      })
-    );
-  }, [seatCardList, floatedCards, mySeat, selectedSeat, isSheetDraft]);
+  return useMemo(
+    () =>
+      new Set(
+        computeMyDeckCardNames({
+          picks: seatCardList ?? [],
+          showFloats: hasSeat,
+          floatedCards,
+        })
+      ),
+    [seatCardList, floatedCards, hasSeat]
+  );
 }

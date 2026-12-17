@@ -3,18 +3,10 @@ import cardsFixture from "../fixtures/cards-40.json" with { type: "json" };
 import draftStatsFixture from "../fixtures/draft-stats.json" with { type: "json" };
 import syncStatusFixture from "../fixtures/sync-status-active.json" with { type: "json" };
 import liveBoardFixture from "../fixtures/live-board.json" with { type: "json" };
-import liveMeFixture from "../fixtures/live-me.json" with { type: "json" };
-import liveFloatsFixture from "../fixtures/live-floats.json" with { type: "json" };
-import deckStateFixture from "../fixtures/deck-state.json" with { type: "json" };
 import seasonFixture from "../fixtures/season.json" with { type: "json" };
 import sharedDeckFixture from "../fixtures/shared-deck.json" with { type: "json" };
 
-export type Scenario =
-  | "browse"
-  | "live-draft"
-  | "deck-builder"
-  | "shared-deck"
-  | "sheet-draft";
+export type Scenario = "browse" | "draft" | "shared-deck";
 
 export type MockOverrides = {
   cards?: (route: Route, request: Request) => Promise<void> | void;
@@ -22,13 +14,7 @@ export type MockOverrides = {
   syncStatus?: object;
   liveBoard?: object;
   standings?: object;
-  liveMe?: object;
-  liveFloats?: object;
-  deckState?: object;
   sharedDeck?: object;
-  floatPutResponse?: object;
-  floatDeleteResponse?: object;
-  deckStatePutResponse?: object;
   deckPostResponse?: object;
 };
 
@@ -50,11 +36,7 @@ export async function createMockContext(
   );
 
   // Build takenCards from board picks for scenarios with a live board
-  const hasLiveBoard = [
-    "live-draft",
-    "deck-builder",
-    "sheet-draft",
-  ].includes(scenario);
+  const hasLiveBoard = scenario === "draft";
   const boardData = (overrides.liveBoard ?? liveBoardFixture) as {
     picks: { cardName: string; seat: number }[];
   };
@@ -112,13 +94,9 @@ export async function createMockContext(
     }),
   );
 
-  // Live draft routes
-  if (["live-draft", "deck-builder", "sheet-draft"].includes(scenario)) {
-    const liveBoardBody = {
-      ...liveBoardFixture,
-      ...(scenario === "sheet-draft" ? { isSheetDraft: true } : {}),
-      ...(overrides.liveBoard ?? {}),
-    };
+  // Draft board route
+  if (hasLiveBoard) {
+    const liveBoardBody = { ...liveBoardFixture, ...(overrides.liveBoard ?? {}) };
     await page.route("**/api/drafts/*/live*", (route) =>
       route.fulfill({
         status: 200,
@@ -126,65 +104,6 @@ export async function createMockContext(
         body: JSON.stringify(liveBoardBody),
       }),
     );
-  }
-
-  // Auth routes (only for authenticated scenarios)
-  if (["live-draft", "deck-builder"].includes(scenario)) {
-    await page.route("**/api/drafts/*/me*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(overrides.liveMe ?? liveMeFixture),
-      }),
-    );
-
-    await page.route("**/api/drafts/*/float*", (route) => {
-      if (route.request().method() === "PUT") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(overrides.floatPutResponse ?? { ok: true }),
-        });
-      }
-      if (route.request().method() === "DELETE") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(overrides.floatDeleteResponse ?? { ok: true }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(overrides.liveFloats ?? liveFloatsFixture),
-      });
-    });
-
-    await page.route("**/api/drafts/*/seat-settings*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true }),
-      }),
-    );
-  }
-
-  // Deck state routes
-  if (scenario === "deck-builder") {
-    await page.route("**/api/drafts/*/deck-state*", (route) => {
-      if (route.request().method() === "PUT") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(overrides.deckStatePutResponse ?? { ok: true }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(overrides.deckState ?? deckStateFixture),
-      });
-    });
   }
 
   // Shared deck routes

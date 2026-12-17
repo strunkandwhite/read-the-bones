@@ -15,25 +15,19 @@
  *     hideTaken/selectedSeat). No liveStore dependency.
  *
  *   - liveStore.ts subscriptions:
- *       1. activeDraft       → reset/init all per-draft live state (token, float, deck)
+ *       1. activeDraft       → reset/init all per-draft live state (float, deck)
  *       2. seatCardList      → debouncedSyncDeckWithPicks()
  *       3. scryfallDataMap, isLoading → syncDeckWithPicks() (filing cards needs card data)
  *       4. deckBuilderActive → syncDeckWithPicks() on activation
  *       5. floatedCards      → debouncedSyncDeckWithPicks()
- *       6. mySeat            → debouncedSyncDeckWithPicks() (identity fix)
- *       7. activeDraft/board.isSheetDraft/selectedSeat → syncLocalDeck() (local deck mode load)
- *       8. activeDraft/board.isSheetDraft/selectedSeat, mySeat → syncDeckOwner() (live-draft seat switch), then syncDeckWithPicks()
- *       9. deckReady/deckState identity → syncDeckWithPicks() once a deck has loaded
- *
- *   - liveStore.ts registrations:
- *       registerSeatTokenProvider — lets draftStore attach X-Seat-Token to /live polls
- *       registerApplyMeData       — lets draftStore apply per-seat /live responses
+ *       6. activeDraft/board arrival/selectedSeat → syncLocalDeck() (load the seat's floats and deck), then syncDeckWithPicks()
+ *       7. deckReady/deckState identity → syncDeckWithPicks() once a deck has loaded
  *
  * All subscriptions fire at the moment their respective store module is first imported.
  * Importing liveStore.ts (directly or via this file) is sufficient to wire everything.
  */
 
-// Importing liveStore triggers its module-scope subscriptions and provider registrations.
+// Importing liveStore triggers its module-scope subscriptions.
 // cardStore is imported by liveStore, so it is also initialized at this point.
 // draftStore is imported by both; it has no import-time subscriptions of its own.
 import "./liveStore";

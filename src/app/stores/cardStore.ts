@@ -196,7 +196,7 @@ interface CardStoreState {
   // inline on /api/cards, which refetches on every pick.
   winStats: Map<string, BulkWinStatsEntry>;
   // Dev-only override for the pick the "Gone by next pick" column is evaluated at (null = automatic:
-  // the live draft's current pick, else 1). Session state, not persisted.
+  // the draft's current pick, else 1). Session state, not persisted.
   timingPickOverride: number | null;
 
   // Actions

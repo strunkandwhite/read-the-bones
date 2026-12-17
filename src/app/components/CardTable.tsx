@@ -76,7 +76,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
 
-  // Gone-by-next-pick is state-dependent: it starts from the live draft's
+  // Gone-by-next-pick is state-dependent: it starts from the draft's
   // current pick while drafting, pick 1 (a draft-start priority board)
   // otherwise, and the dev-only settings override wins over both. With a
   // seat selected it is then measured from that seat's timing pick.

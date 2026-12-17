@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { MockInstance } from "vitest";
-import { useLiveStore, _resetDeckState, _applyMeDataForTest } from "./liveStore";
+import { useLiveStore, _resetDeckState } from "./liveStore";
 import { useDraftStore, _resetPollingState } from "./draftStore";
 import type { BoardData } from "./draftStore";
 import { _resetSearchState, useCardStore } from "./cardStore";
@@ -49,9 +49,6 @@ function resetStores() {
     standingsLoading: false,
   });
   useLiveStore.setState({
-    seatToken: null,
-    mySeat: null,
-    displayName: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
     floatedCardsKey: null,
@@ -66,292 +63,35 @@ function resetStores() {
 }
 
 // ---------------------------------------------------------------------------
-// hydrateToken
-// ---------------------------------------------------------------------------
-describe("liveStore — hydrateToken", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-    // Start each test with a clean, token-free URL so test order does not matter
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    // Restore to a neutral URL so location changes don't bleed into other describe blocks
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-    vi.restoreAllMocks();
-  });
-
-  it("reads token from URL and stores to localStorage", () => {
-    // Set URL with token
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/?token=url-token-123"),
-      writable: true,
-      configurable: true,
-    });
-    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
-
-    useLiveStore.getState().hydrateToken("draft-1");
-
-    expect(useLiveStore.getState().seatToken).toBe("url-token-123");
-    expect(localStorage.getItem("seatToken:draft-1")).toBe("url-token-123");
-    expect(replaceStateSpy).toHaveBeenCalled();
-  });
-
-  it("strips token from URL after reading", () => {
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/?token=abc&other=1"),
-      writable: true,
-      configurable: true,
-    });
-    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
-
-    useLiveStore.getState().hydrateToken("draft-1");
-
-    // The replaceState call should have a URL without the token param
-    const newUrl = replaceStateSpy.mock.calls[0][2] as string;
-    expect(newUrl).not.toContain("token=");
-    expect(newUrl).toContain("other=1");
-  });
-
-  it("falls back to localStorage when no URL token", () => {
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-    localStorage.setItem("seatToken:draft-1", "stored-token-456");
-
-    useLiveStore.getState().hydrateToken("draft-1");
-
-    expect(useLiveStore.getState().seatToken).toBe("stored-token-456");
-  });
-
-  it("sets seatToken to null when no URL token and no localStorage", () => {
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
-
-    useLiveStore.getState().hydrateToken("draft-1");
-
-    expect(useLiveStore.getState().seatToken).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// fetchMySeat
-// ---------------------------------------------------------------------------
-describe("liveStore — fetchMySeat", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("calls /api/drafts/{id}/me with X-Seat-Token header", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 3, displayName: "Alice" }), {
-        status: 200,
-      })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchMySeat();
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/me",
-      expect.objectContaining({
-        headers: { "X-Seat-Token": "tok-abc" },
-      })
-    );
-  });
-
-  it("sets mySeat and displayName from response", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ seat: 5, displayName: "Bob" }), {
-          status: 200,
-        })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchMySeat();
-
-    const s = useLiveStore.getState();
-    expect(s.mySeat).toBe(5);
-    expect(s.displayName).toBe("Bob");
-  });
-
-  it("does nothing without seatToken", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    // Set activeDraft without triggering the subscription (it was already null → "draft-1" fires polling)
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    // Wait for subscription-triggered polling fetches to complete
-    await new Promise((r) => setTimeout(r, 0));
-    fetchSpy.mockClear();
-
-    useLiveStore.setState({ seatToken: null });
-
-    await useLiveStore.getState().fetchMySeat();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("does nothing without activeDraft", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-    useDraftStore.setState({ activeDraft: null });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchMySeat();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// updateDisplayName
-// ---------------------------------------------------------------------------
-describe("liveStore — updateDisplayName", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("PUTs with optimistic update", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", displayName: "Old" });
-
-    await useLiveStore.getState().updateDisplayName("New Name");
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/seat-settings",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify({ display_name: "New Name" }),
-      })
-    );
-    expect(useLiveStore.getState().displayName).toBe("New Name");
-  });
-
-  it("sets displayName to null for empty string", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", displayName: "Old" });
-
-    await useLiveStore.getState().updateDisplayName("");
-
-    expect(useLiveStore.getState().displayName).toBeNull();
-  });
-
-  it("reverts on failure", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", displayName: "Original" });
-
-    await useLiveStore.getState().updateDisplayName("Attempted");
-
-    expect(useLiveStore.getState().displayName).toBe("Original");
-  });
-
-  it("reverts on network error", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network error"));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", displayName: "Original" });
-
-    await useLiveStore.getState().updateDisplayName("Attempted");
-
-    expect(useLiveStore.getState().displayName).toBe("Original");
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Cross-store subscription
 // ---------------------------------------------------------------------------
 describe("liveStore — cross-store subscription", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("hydrates token and fetches seat when activeDraft is set", async () => {
-    localStorage.setItem("seatToken:draft-1", "stored-token");
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 2, displayName: null }), {
-        status: 200,
-      })
-    );
+  it("loads the selected seat's floats when activeDraft is set", () => {
+    localStorage.setItem("localFloats:draft-1:2", JSON.stringify(["Doom Blade"]));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 2 });
 
-    // Give the subscription a tick to fire
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(useLiveStore.getState().seatToken).toBe("stored-token");
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/me",
-      expect.objectContaining({
-        headers: { "X-Seat-Token": "stored-token" },
-      })
-    );
+    expect(useLiveStore.getState().floatedCards).toEqual(["Doom Blade"]);
   });
 
-  it("resets state when activeDraft is cleared", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 3, displayName: "Alice" }), {
-        status: 200,
-      })
-    );
+  it("resets state when activeDraft is cleared", () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
 
     // First set an active draft so the subscription has a non-null baseline
     useDraftStore.setState({ activeDraft: "draft-1" });
-    await new Promise((r) => setTimeout(r, 0));
 
     // Manually set liveStore state to confirm it gets cleared
     useLiveStore.setState({
-      seatToken: "tok",
-      mySeat: 3,
-      displayName: "Alice",
       floatedCards: ["Counterspell"],
       floatedCardsSet: new Set(["Counterspell"]),
     });
@@ -360,10 +100,8 @@ describe("liveStore — cross-store subscription", () => {
     useDraftStore.setState({ activeDraft: null });
 
     const s = useLiveStore.getState();
-    expect(s.seatToken).toBeNull();
-    expect(s.mySeat).toBeNull();
-    expect(s.displayName).toBeNull();
     expect(s.floatedCards).toEqual([]);
+    expect(s.floatedCardsSet.size).toBe(0);
   });
 });
 
@@ -374,308 +112,48 @@ describe("liveStore — fetchFloatedCards identity stability", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 3 });
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("keeps floatedCards reference stable when server returns identical content", async () => {
-    // Without compare-before-set, every poll creates a new array reference and
+  it("keeps floatedCards reference stable when the stored list is unchanged", () => {
+    // Without compare-before-set, every load creates a new array reference and
     // triggers a rebuild of the deck (syncDeckWithPicks subscribes to floatedCards).
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ cards: ["Counterspell", "Force of Will"] }), { status: 200 })
+    localStorage.setItem(
+      "localFloats:draft-1:3",
+      JSON.stringify(["Counterspell", "Force of Will"])
     );
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    // First fetch establishes state
-    await useLiveStore.getState().fetchFloatedCards();
+    useLiveStore.getState().fetchFloatedCards();
     const floatsRef1 = useLiveStore.getState().floatedCards;
 
-    // Second fetch — identical content must keep same reference
-    await useLiveStore.getState().fetchFloatedCards();
+    useLiveStore.getState().fetchFloatedCards();
     expect(useLiveStore.getState().floatedCards).toBe(floatsRef1);
 
-    // Third fetch — still identical
-    await useLiveStore.getState().fetchFloatedCards();
+    useLiveStore.getState().fetchFloatedCards();
     expect(useLiveStore.getState().floatedCards).toBe(floatsRef1);
   });
 
-  it("replaces floatedCards reference when content changes", async () => {
-    // Set state directly — bypass the activeDraft subscription which resets seatToken
-    // to null on each draft switch, which would race with our explicit setState calls.
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({
-      seatToken: "tok-abc",
-      floatedCards: ["Counterspell"],
-      floatedCardsSet: new Set<string>(["Counterspell"]),
-    });
-
+  it("replaces floatedCards reference when the stored list changes", () => {
+    localStorage.setItem("localFloats:draft-1:3", JSON.stringify(["Counterspell"]));
+    useLiveStore.getState().fetchFloatedCards();
     const floatsRef1 = useLiveStore.getState().floatedCards;
     expect(floatsRef1).toEqual(["Counterspell"]);
 
-    // Second fetch returns different content — reference must change
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ cards: ["Counterspell", "Force of Will"] }), { status: 200 })
+    localStorage.setItem(
+      "localFloats:draft-1:3",
+      JSON.stringify(["Counterspell", "Force of Will"])
     );
+    useLiveStore.getState().fetchFloatedCards();
 
-    await useLiveStore.getState().fetchFloatedCards();
     expect(useLiveStore.getState().floatedCards).not.toBe(floatsRef1);
     expect(useLiveStore.getState().floatedCards).toEqual(["Counterspell", "Force of Will"]);
   });
 });
 
 // ---------------------------------------------------------------------------
-// fetchFloatedCards
+// liveStore — floats
 // ---------------------------------------------------------------------------
-describe("liveStore — fetchFloatedCards", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("loads floated cards from API", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify({ cards: ["Bolt", "Counterspell"] }), { status: 200 })
-    );
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchFloatedCards();
-
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt", "Counterspell"]);
-  });
-
-  it("does nothing without token", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    await new Promise((r) => setTimeout(r, 0));
-    fetchSpy.mockClear();
-
-    useLiveStore.setState({ seatToken: null });
-
-    await useLiveStore.getState().fetchFloatedCards();
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// addFloat
-// ---------------------------------------------------------------------------
-describe("liveStore — addFloat", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("optimistically adds and PUTs to API", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt"] });
-
-    await useLiveStore.getState().addFloat("Counterspell");
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/float",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify({ card_name: "Counterspell" }),
-      })
-    );
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt", "Counterspell"]);
-  });
-
-  it("refetches server truth on failure (server returns previous list)", async () => {
-    // Mock by URL+method so the /live poll (triggered by startPolling on activeDraft
-    // change) gets a benign response; the float PUT fails; the float GET refetch
-    // returns server truth.
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, opts) => {
-      const u = String(url);
-      if (u.includes("/live")) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      const method = (opts as RequestInit | undefined)?.method ?? "GET";
-      if (u.includes("/float") && method === "PUT") {
-        return { ok: false, status: 500, json: async () => ({}) } as Response;
-      }
-      if (u.includes("/float")) {
-        return { ok: true, status: 200, json: async () => ({ cards: ["Bolt"] }) } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt"] });
-
-    await useLiveStore.getState().addFloat("Counterspell");
-
-    // Server truth was ["Bolt"] so the optimistic addition is corrected
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt"]);
-  });
-
-  it("keeps optimistic state when both PUT and refetch fail", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
-      const u = String(url);
-      if (u.includes("/live")) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      // All /float calls fail
-      return { ok: false, status: 500, json: async () => ({}) } as Response;
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt"] });
-
-    await useLiveStore.getState().addFloat("Counterspell");
-
-    // Both calls failed; optimistic state persists until next successful poll
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt", "Counterspell"]);
-  });
-
-  it("refetches on network error", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, opts) => {
-      const u = String(url);
-      if (u.includes("/live")) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      const method = (opts as RequestInit | undefined)?.method ?? "GET";
-      if (u.includes("/float") && method === "PUT") throw new Error("Network error");
-      // GET refetch returns server truth
-      if (u.includes("/float")) {
-        return { ok: true, status: 200, json: async () => ({ cards: ["Bolt"] }) } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt"] });
-
-    await useLiveStore.getState().addFloat("Counterspell");
-
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt"]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// removeFloat
-// ---------------------------------------------------------------------------
-describe("liveStore — removeFloat", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("optimistically removes and DELETEs from API", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt", "Counterspell"] });
-
-    await useLiveStore.getState().removeFloat("Bolt");
-
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/float",
-      expect.objectContaining({
-        method: "DELETE",
-        body: JSON.stringify({ card_name: "Bolt" }),
-      })
-    );
-    expect(useLiveStore.getState().floatedCards).toEqual(["Counterspell"]);
-  });
-
-  it("refetches server truth on failure (server returns original list)", async () => {
-    // On DELETE failure, removeFloat awaits fetchFloatedCards to reconcile.
-    // Mock by URL+method so the /live poll gets a benign response.
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, opts) => {
-      const u = String(url);
-      if (u.includes("/live")) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      const method = (opts as RequestInit | undefined)?.method ?? "GET";
-      if (u.includes("/float") && method === "DELETE") {
-        return { ok: false, status: 500, json: async () => ({}) } as Response;
-      }
-      if (u.includes("/float")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ cards: ["Bolt", "Counterspell"] }),
-        } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt", "Counterspell"] });
-
-    await useLiveStore.getState().removeFloat("Bolt");
-
-    // Server truth was ["Bolt", "Counterspell"]; optimistic removal is corrected
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt", "Counterspell"]);
-  });
-
-  it("keeps optimistic state when both DELETE and refetch fail", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
-      const u = String(url);
-      if (u.includes("/live")) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      // All /float calls fail
-      return { ok: false, status: 500, json: async () => ({}) } as Response;
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt", "Counterspell"] });
-
-    await useLiveStore.getState().removeFloat("Bolt");
-
-    // Both calls failed; optimistic state persists until next successful poll
-    expect(useLiveStore.getState().floatedCards).toEqual(["Counterspell"]);
-  });
-
-  it("refetches on network error", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, opts) => {
-      const u = String(url);
-      if (u.includes("/live")) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      const method = (opts as RequestInit | undefined)?.method ?? "GET";
-      if (u.includes("/float") && method === "DELETE") throw new Error("Network error");
-      // GET refetch returns server truth
-      if (u.includes("/float")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ cards: ["Bolt", "Counterspell"] }),
-        } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
-    });
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", floatedCards: ["Bolt", "Counterspell"] });
-
-    await useLiveStore.getState().removeFloat("Bolt");
-
-    expect(useLiveStore.getState().floatedCards).toEqual(["Bolt", "Counterspell"]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// local deck mode — floats
-// ---------------------------------------------------------------------------
-function makeSheetBoard(): BoardData {
+function makeBoard(): BoardData {
   return {
     picks: [],
     numSeats: 10,
@@ -684,12 +162,11 @@ function makeSheetBoard(): BoardData {
     phase: "complete",
     seatNames: {},
     bannedCards: [],
-    isSheetDraft: true,
     redactedSeats: [],
   };
 }
 
-describe("local deck mode — floats", () => {
+describe("liveStore — floats", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -697,7 +174,7 @@ describe("local deck mode — floats", () => {
     // board on every switch, so a board set in the same call would be wiped
     // straight back out.
     useDraftStore.setState({ activeDraft: "sheet-1" });
-    useDraftStore.setState({ selectedSeat: 3, board: makeSheetBoard() });
+    useDraftStore.setState({ selectedSeat: 3, board: makeBoard() });
   });
 
   afterEach(() => {
@@ -706,7 +183,7 @@ describe("local deck mode — floats", () => {
 
   it("addFloat persists to localStorage without any fetch", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    await useLiveStore.getState().addFloat("Sylvan Library");
+    useLiveStore.getState().addFloat("Sylvan Library");
 
     expect(useLiveStore.getState().floatedCards).toEqual(["Sylvan Library"]);
     expect(useLiveStore.getState().floatedCardsSet.has("Sylvan Library")).toBe(true);
@@ -715,37 +192,40 @@ describe("local deck mode — floats", () => {
   });
 
   it("removeFloat updates state and localStorage", async () => {
-    await useLiveStore.getState().addFloat("Sylvan Library");
-    await useLiveStore.getState().addFloat("Land Tax");
-    await useLiveStore.getState().removeFloat("Sylvan Library");
+    useLiveStore.getState().addFloat("Sylvan Library");
+    useLiveStore.getState().addFloat("Land Tax");
+    useLiveStore.getState().removeFloat("Sylvan Library");
 
     expect(useLiveStore.getState().floatedCards).toEqual(["Land Tax"]);
     expect(JSON.parse(localStorage.getItem("localFloats:sheet-1:3")!)).toEqual(["Land Tax"]);
   });
 
-  it("fetchFloatedCards loads from localStorage in local mode", async () => {
+  it("fetchFloatedCards loads from localStorage", async () => {
     localStorage.setItem("localFloats:sheet-1:3", JSON.stringify(["Doom Blade"]));
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await useLiveStore.getState().fetchFloatedCards();
+    useLiveStore.getState().fetchFloatedCards();
 
     expect(useLiveStore.getState().floatedCards).toEqual(["Doom Blade"]);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("float actions are no-ops without a token outside local mode", async () => {
-    useDraftStore.setState({ board: { ...makeSheetBoard(), isSheetDraft: false } });
-    await useLiveStore.getState().addFloat("Sylvan Library");
+  it("float actions are no-ops with no seat selected", () => {
+    useDraftStore.setState({ selectedSeat: null });
+    localStorage.setItem("localFloats:sheet-1:3", JSON.stringify(["Doom Blade"]));
+
+    useLiveStore.getState().addFloat("Sylvan Library");
+    useLiveStore.getState().fetchFloatedCards();
 
     expect(useLiveStore.getState().floatedCards).toEqual([]);
-    expect(localStorage.getItem("localFloats:sheet-1:3")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("localFloats:sheet-1:3")!)).toEqual(["Doom Blade"]);
   });
 });
 
 // ---------------------------------------------------------------------------
-// local deck mode — pick reconciliation
+// liveStore — pick reconciliation
 // ---------------------------------------------------------------------------
-describe("local deck mode — reconcileLocalFloats", () => {
+describe("liveStore — reconcileLocalFloats", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -753,7 +233,7 @@ describe("local deck mode — reconcileLocalFloats", () => {
     // board on every switch, so a board set in the same call would be wiped
     // straight back out.
     useDraftStore.setState({ activeDraft: "sheet-1" });
-    useDraftStore.setState({ selectedSeat: 3, board: makeSheetBoard() });
+    useDraftStore.setState({ selectedSeat: 3, board: makeBoard() });
   });
 
   afterEach(() => {
@@ -761,8 +241,8 @@ describe("local deck mode — reconcileLocalFloats", () => {
   });
 
   it("drops a float when the viewed seat has picked the card", async () => {
-    await useLiveStore.getState().addFloat("Sylvan Library");
-    await useLiveStore.getState().addFloat("Land Tax");
+    useLiveStore.getState().addFloat("Sylvan Library");
+    useLiveStore.getState().addFloat("Land Tax");
     useCardStore.setState({
       seatCardNames: new Set(["Sylvan Library"]),
       takenCardNamesSet: new Set(["Sylvan Library"]),
@@ -776,7 +256,7 @@ describe("local deck mode — reconcileLocalFloats", () => {
   });
 
   it("drops a float when another seat takes the last copy", async () => {
-    await useLiveStore.getState().addFloat("Land Tax");
+    useLiveStore.getState().addFloat("Land Tax");
     useCardStore.setState({
       seatCardNames: new Set(),
       takenCardNamesSet: new Set(["Land Tax"]),
@@ -789,7 +269,7 @@ describe("local deck mode — reconcileLocalFloats", () => {
   });
 
   it("keeps a float while copies of the card remain available", async () => {
-    await useLiveStore.getState().addFloat("Doom Blade");
+    useLiveStore.getState().addFloat("Doom Blade");
     // Another seat picked one of two copies — takenCardNamesSet only lists
     // fully-taken cards, so the float must survive.
     useCardStore.setState({
@@ -803,8 +283,8 @@ describe("local deck mode — reconcileLocalFloats", () => {
     expect(JSON.parse(localStorage.getItem("localFloats:sheet-1:3")!)).toEqual(["Doom Blade"]);
   });
 
-  it("is a no-op outside local deck mode", () => {
-    useDraftStore.setState({ board: { ...makeSheetBoard(), isSheetDraft: false } });
+  it("is a no-op with no seat selected", () => {
+    useDraftStore.setState({ selectedSeat: null });
     useLiveStore.setState({ floatedCards: ["Land Tax"], floatedCardsSet: new Set(["Land Tax"]) });
     useCardStore.setState({ takenCardNamesSet: new Set(["Land Tax"]) });
 
@@ -827,7 +307,7 @@ describe("local deck mode — reconcileLocalFloats", () => {
   });
 
   it("is a no-op before card data is derived", async () => {
-    await useLiveStore.getState().addFloat("Land Tax");
+    useLiveStore.getState().addFloat("Land Tax");
 
     useLiveStore.getState().reconcileLocalFloats();
 
@@ -837,9 +317,9 @@ describe("local deck mode — reconcileLocalFloats", () => {
   it("upgrades a floated card to a real pick when the viewed seat picks it", async () => {
     vi.useFakeTimers();
     useCardStore.setState({ seatCardList: [], scryfallDataMap: new Map() });
-    await useLiveStore.getState().fetchDeckState();
+    useLiveStore.getState().fetchDeckState();
     useLiveStore.getState().setDeckBuilderActive(true);
-    await useLiveStore.getState().addFloat("Sylvan Library");
+    useLiveStore.getState().addFloat("Sylvan Library");
     await vi.advanceTimersByTimeAsync(100);
     expect(useLiveStore.getState().deckState.zones.deck["mv-0-1"]).toContain("Sylvan Library");
 
@@ -861,9 +341,9 @@ describe("local deck mode — reconcileLocalFloats", () => {
   it("removes a floated card from the deck when another seat takes the last copy", async () => {
     vi.useFakeTimers();
     useCardStore.setState({ seatCardList: [], scryfallDataMap: new Map() });
-    await useLiveStore.getState().fetchDeckState();
+    useLiveStore.getState().fetchDeckState();
     useLiveStore.getState().setDeckBuilderActive(true);
-    await useLiveStore.getState().addFloat("Sylvan Library");
+    useLiveStore.getState().addFloat("Sylvan Library");
     await vi.advanceTimersByTimeAsync(100);
     expect(useLiveStore.getState().deckState.zones.deck["mv-0-1"]).toContain("Sylvan Library");
 
@@ -889,14 +369,14 @@ describe("local deck mode — reconcileLocalFloats", () => {
       takenCardNamesSet: new Set(["Doom Blade"]),
     });
 
-    await useLiveStore.getState().fetchFloatedCards();
+    useLiveStore.getState().fetchFloatedCards();
 
     expect(useLiveStore.getState().floatedCards).toEqual(["Land Tax"]);
     expect(JSON.parse(localStorage.getItem("localFloats:sheet-1:3")!)).toEqual(["Land Tax"]);
   });
 
   it("does not write floats to a newly selected seat's key while state still holds the previous seat's floats", async () => {
-    await useLiveStore.getState().addFloat("Doom Blade");
+    useLiveStore.getState().addFloat("Doom Blade");
     localStorage.setItem("localFloats:sheet-1:4", JSON.stringify(["Land Tax"]));
 
     // Simulate the switch window: selection has moved to seat 4 but the
@@ -917,9 +397,9 @@ describe("local deck mode — reconcileLocalFloats", () => {
 });
 
 // ---------------------------------------------------------------------------
-// local deck mode — deck state persistence
+// liveStore — deck state persistence
 // ---------------------------------------------------------------------------
-describe("local deck mode — deck state persistence", () => {
+describe("liveStore — deck state persistence", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -928,7 +408,7 @@ describe("local deck mode — deck state persistence", () => {
     // board on every switch, so a board set in the same call would be wiped
     // straight back out.
     useDraftStore.setState({ activeDraft: "sheet-1" });
-    useDraftStore.setState({ selectedSeat: 3, board: makeSheetBoard() });
+    useDraftStore.setState({ selectedSeat: 3, board: makeBoard() });
   });
 
   afterEach(() => {
@@ -938,7 +418,7 @@ describe("local deck mode — deck state persistence", () => {
 
   it("fetchDeckState initializes empty state with draft/seat identity, no fetch", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    await useLiveStore.getState().fetchDeckState();
+    useLiveStore.getState().fetchDeckState();
 
     const { deckState, deckReady } = useLiveStore.getState();
     expect(deckReady).toBe(true);
@@ -952,14 +432,14 @@ describe("local deck mode — deck state persistence", () => {
     stored.zones.deck["mv-0-1"] = ["Sol Ring"];
     localStorage.setItem("localDeckState:sheet-1:3", JSON.stringify(stored));
 
-    await useLiveStore.getState().fetchDeckState();
+    useLiveStore.getState().fetchDeckState();
 
     expect(useLiveStore.getState().deckState.zones.deck["mv-0-1"]).toEqual(["Sol Ring"]);
   });
 
   it("deck edits save to localStorage after the debounce, without any fetch", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    await useLiveStore.getState().fetchDeckState();
+    useLiveStore.getState().fetchDeckState();
 
     useLiveStore.getState().dispatchDeck({
       type: "SET_BASICS",
@@ -975,11 +455,9 @@ describe("local deck mode — deck state persistence", () => {
   });
 
   it("does not save while deck identity is still empty", async () => {
-    // The activeDraft subscription's local-mode fetchDeckState has no await,
-    // so it already ran synchronously inside beforeEach's setState call and
-    // gave deckState an identity. Force it back to the pre-identity ""
-    // state (mirrors the "reset to test explicitly" precedent used in the
-    // "liveStore — fetchDeckState" describe block below) to exercise the guard.
+    // The activeDraft subscription's fetchDeckState is synchronous, so it
+    // already ran inside beforeEach's setState call and gave deckState an
+    // identity. Force it back to the pre-identity "" state to exercise the guard.
     useLiveStore.setState({ deckState: createEmptyDeckState("", 0) });
     useLiveStore.getState().dispatchDeck({
       type: "SET_BASICS",
@@ -996,15 +474,15 @@ describe("local deck mode — deck state persistence", () => {
 });
 
 // ---------------------------------------------------------------------------
-// local deck mode — enterSharedView same-draft protection
+// liveStore — enterSharedView same-draft protection
 // ---------------------------------------------------------------------------
-describe("local deck mode — enterSharedView same-draft protection", () => {
+describe("liveStore — enterSharedView same-draft protection", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
     vi.useFakeTimers();
     useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3 });
-    useDraftStore.setState({ board: makeSheetBoard() });
+    useDraftStore.setState({ board: makeBoard() });
   });
 
   afterEach(() => {
@@ -1052,9 +530,9 @@ describe("local deck mode — enterSharedView same-draft protection", () => {
 });
 
 // ---------------------------------------------------------------------------
-// local deck mode — wiring (board arrival, seat switch)
+// liveStore — wiring (draft and seat switch)
 // ---------------------------------------------------------------------------
-describe("local deck mode — wiring (board arrival, seat switch)", () => {
+describe("liveStore — wiring (draft and seat switch)", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -1066,15 +544,13 @@ describe("local deck mode — wiring (board arrival, seat switch)", () => {
     vi.restoreAllMocks();
   });
 
-  it("loads local floats and deck when board arrives with isSheetDraft", async () => {
+  it("loads the seat's floats and deck when a draft and seat are selected", async () => {
     localStorage.setItem("localFloats:sheet-1:3", JSON.stringify(["Doom Blade"]));
     const stored = createEmptyDeckState("sheet-1", 3);
     stored.zones.deck["mv-0-1"] = ["Sol Ring"];
     localStorage.setItem("localDeckState:sheet-1:3", JSON.stringify(stored));
 
     useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3 });
-    // Board arrives via first /live poll — after activeDraft is set.
-    useDraftStore.setState({ board: makeSheetBoard() });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(useLiveStore.getState().floatedCards).toEqual(["Doom Blade"]);
@@ -1084,7 +560,7 @@ describe("local deck mode — wiring (board arrival, seat switch)", () => {
 
   it("switching seats flushes the old seat's pending save and loads the new seat", async () => {
     useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3 });
-    useDraftStore.setState({ board: makeSheetBoard() });
+    useDraftStore.setState({ board: makeBoard() });
     await vi.advanceTimersByTimeAsync(0);
 
     // Edit seat 3's deck; do NOT wait out the 1000ms save debounce.
@@ -1108,13 +584,19 @@ describe("local deck mode — wiring (board arrival, seat switch)", () => {
     if (seat5Raw) expect(JSON.parse(seat5Raw).basicLands.Island).toBe(0);
   });
 
-  it("does nothing for live drafts", async () => {
-    localStorage.setItem("localFloats:live-1:3", JSON.stringify(["Doom Blade"]));
-    useDraftStore.setState({ activeDraft: "live-1", selectedSeat: 3 });
-    useDraftStore.setState({ board: { ...makeSheetBoard(), isSheetDraft: false } });
+  it("fills a newly selected seat's deck from its picks", async () => {
+    useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3 });
+    useDraftStore.setState({ board: makeBoard() });
+    useLiveStore.getState().setDeckBuilderActive(true);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(useLiveStore.getState().floatedCards).toEqual([]);
+    useDraftStore.getState().setSelectedSeat(4);
+    useCardStore.setState({ seatCardList: ["Counterspell"] });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(useLiveStore.getState().deckState.seat).toBe(4);
+    const deck = Object.values(useLiveStore.getState().deckState.zones.deck).flat();
+    expect(deck).toEqual(["Counterspell"]);
   });
 });
 
@@ -1122,6 +604,8 @@ describe("local deck mode — wiring (board arrival, seat switch)", () => {
 // Deck builder: dispatchDeck
 // ---------------------------------------------------------------------------
 describe("liveStore — dispatchDeck", () => {
+  const SAVE_KEY = "localDeckState:draft-1:1";
+
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -1152,8 +636,7 @@ describe("liveStore — dispatchDeck", () => {
     // Mock fetch to prevent real calls
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
 
     // SET_BASICS is a non-hydration action
     useLiveStore.getState().dispatchDeck({
@@ -1165,10 +648,7 @@ describe("liveStore — dispatchDeck", () => {
     // Save should be scheduled (debounced 1s)
     vi.advanceTimersByTime(1000);
 
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/deck-state",
-      expect.objectContaining({ method: "PUT" })
-    );
+    expect(JSON.parse(localStorage.getItem(SAVE_KEY)!).basicLands.Plains).toBe(1);
 
     vi.useRealTimers();
   });
@@ -1178,8 +658,7 @@ describe("liveStore — dispatchDeck", () => {
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
 
     useLiveStore.getState().dispatchDeck({
       type: "INIT_FROM_SNAPSHOT",
@@ -1188,10 +667,7 @@ describe("liveStore — dispatchDeck", () => {
 
     vi.advanceTimersByTime(2000);
 
-    expect(globalThis.fetch).not.toHaveBeenCalledWith(
-      "/api/drafts/draft-1/deck-state",
-      expect.objectContaining({ method: "PUT" })
-    );
+    expect(localStorage.getItem(SAVE_KEY)).toBeNull();
 
     vi.useRealTimers();
   });
@@ -1207,12 +683,9 @@ describe("liveStore — dispatchDeck", () => {
     // to swallow the user's edit.
     vi.useFakeTimers();
 
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
 
     // Hydrate with a deck that has a card we can move
     const snapshot = createEmptyDeckState("draft-1", 1);
@@ -1242,10 +715,9 @@ describe("liveStore — dispatchDeck", () => {
     vi.advanceTimersByTime(1000);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/deck-state",
-      expect.objectContaining({ method: "PUT" })
-    );
+    expect(JSON.parse(localStorage.getItem(SAVE_KEY)!).zones.sideboard["mv-2"]).toEqual([
+      "Lightning Bolt",
+    ]);
 
     vi.useRealTimers();
   });
@@ -1257,8 +729,7 @@ describe("liveStore — dispatchDeck", () => {
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
 
     // Hydrate with empty deck
     useLiveStore.getState().dispatchDeck({
@@ -1275,10 +746,7 @@ describe("liveStore — dispatchDeck", () => {
 
     vi.advanceTimersByTime(2000);
 
-    expect(globalThis.fetch).not.toHaveBeenCalledWith(
-      "/api/drafts/draft-1/deck-state",
-      expect.objectContaining({ method: "PUT" })
-    );
+    expect(localStorage.getItem(SAVE_KEY)).toBeNull();
 
     vi.useRealTimers();
   });
@@ -1289,12 +757,9 @@ describe("liveStore — dispatchDeck", () => {
     // and the edit must be saved.
     vi.useFakeTimers();
 
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
 
     // Hydrate with a deck
     const snapshot = createEmptyDeckState("draft-1", 1);
@@ -1315,10 +780,9 @@ describe("liveStore — dispatchDeck", () => {
     vi.advanceTimersByTime(1000);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/drafts/draft-1/deck-state",
-      expect.objectContaining({ method: "PUT" })
-    );
+    expect(JSON.parse(localStorage.getItem(SAVE_KEY)!).zones.sideboard["mv-2"]).toEqual([
+      "Lightning Bolt",
+    ]);
 
     vi.useRealTimers();
   });
@@ -1337,84 +801,20 @@ describe("liveStore — fetchDeckState", () => {
     vi.restoreAllMocks();
   });
 
-  it("loads from API and dispatches INIT_FROM_SNAPSHOT", async () => {
-    const snapshot = createEmptyDeckState("draft-1", 2);
-    snapshot.zones.deck["mv-3"] = ["Counterspell"];
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify(snapshot), { status: 200 })
-    );
+  it("marks the deck ready with no seat selected, without loading anything", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
 
     useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchDeckState();
-
-    const s = useLiveStore.getState();
-    expect(s.deckState.draftId).toBe("draft-1");
-    expect(s.deckState.zones.deck["mv-3"]).toEqual(["Counterspell"]);
-  });
-
-  it("marks deckReady true after fetch", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify(createEmptyDeckState("draft-1", 1)), { status: 200 })
-    );
-
-    useLiveStore.setState({ seatToken: "tok-abc" });
-    useDraftStore.setState({ activeDraft: "draft-1" });
-
-    // activeDraft subscription may have already called fetchDeckState; reset to test explicitly
     useLiveStore.setState({ deckReady: false });
+    getItemSpy.mockClear();
+    fetchSpy.mockClear();
 
-    await useLiveStore.getState().fetchDeckState();
-
-    expect(useLiveStore.getState().deckReady).toBe(true);
-  });
-
-  it("handles 404 — creates empty deck with correct identity and marks ready", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Not found", { status: 404 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchDeckState();
-
-    const s = useLiveStore.getState();
-    expect(s.deckReady).toBe(true);
-    // Identity is set at load time (not deferred to syncDeckWithPicks)
-    expect(s.deckState.draftId).toBe("draft-1");
-  });
-
-  it("handles network error — stays with empty state and marks ready", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network error"));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc" });
-
-    await useLiveStore.getState().fetchDeckState();
-
-    const s = useLiveStore.getState();
-    expect(s.deckReady).toBe(true);
-    expect(s.deckState.draftId).toBe("");
-  });
-
-  it("marks deckReady true without seatToken (spectator mode)", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: null, deckReady: false });
-
-    // Clear any calls from the activeDraft subscription
-    vi.mocked(globalThis.fetch).mockClear();
-
-    await useLiveStore.getState().fetchDeckState();
+    useLiveStore.getState().fetchDeckState();
 
     expect(useLiveStore.getState().deckReady).toBe(true);
-    // No server fetch for deck-state when unauthenticated
-    const deckStateCalls = vi
-      .mocked(globalThis.fetch)
-      .mock.calls.filter((c) => String(c[0]).includes("deck-state"));
-    expect(deckStateCalls).toHaveLength(0);
+    expect(getItemSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -1443,7 +843,7 @@ describe("liveStore — setDeckBuilderActive", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Deck builder: flushSave PUTs to /api/drafts/{id}/deck-state
+// Deck builder: save status
 // ---------------------------------------------------------------------------
 describe("liveStore — deck save", () => {
   beforeEach(() => {
@@ -1455,45 +855,22 @@ describe("liveStore — deck save", () => {
     vi.restoreAllMocks();
   });
 
-  it("flushSave PUTs to /api/drafts/{id}/deck-state", async () => {
+  it("shows the deck as saved, then idle again", async () => {
     vi.useFakeTimers();
     try {
-      const fetchSpy = vi
-        .spyOn(globalThis, "fetch")
-        .mockResolvedValue(new Response("{}", { status: 200 }));
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+      useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
 
-      useDraftStore.setState({ activeDraft: "draft-1" });
-      useLiveStore.setState({ seatToken: "tok-abc" });
-
-      // Dispatch a non-hydration action to trigger save scheduling
       useLiveStore.getState().dispatchDeck({
         type: "SET_BASICS",
         basics: { Plains: 1, Island: 0, Swamp: 0, Mountain: 0, Forest: 0 },
         scryfallData: new Map(),
       });
+      await vi.advanceTimersByTimeAsync(1000);
 
-      // Advance past debounce
-      vi.advanceTimersByTime(1000);
-
-      // Let the flush promise resolve
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/drafts/draft-1/deck-state",
-        expect.objectContaining({
-          method: "PUT",
-          headers: expect.objectContaining({
-            "X-Seat-Token": "tok-abc",
-            "Content-Type": "application/json",
-          }),
-        })
-      );
-
-      // Should transition to "saved" then back to "idle"
+      expect(localStorage.getItem("localDeckState:draft-1:1")).not.toBeNull();
       expect(useLiveStore.getState().deckSaveStatus).toBe("saved");
 
-      // Advance past the "saved" display window and flush all remaining timers so
-      // no unsettled async work leaks into subsequent tests
       await vi.advanceTimersByTimeAsync(2000);
       expect(useLiveStore.getState().deckSaveStatus).toBe("idle");
     } finally {
@@ -1503,9 +880,9 @@ describe("liveStore — deck save", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Draft-switch auth reset
+// Draft-switch per-seat reset
 // ---------------------------------------------------------------------------
-describe("liveStore — draft-switch auth reset", () => {
+describe("liveStore — draft-switch per-seat reset", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
@@ -1515,145 +892,21 @@ describe("liveStore — draft-switch auth reset", () => {
     vi.restoreAllMocks();
   });
 
-  it("clears auth and per-seat state when switching to a new draft", () => {
-    // Simulate being authenticated on draft-1
+  it("clears the previous draft's floats when switching to a new draft", () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+    useDraftStore.setState({ activeDraft: "draft-1" });
     useLiveStore.setState({
-      seatToken: "tok-draft1",
-      mySeat: 3,
-      displayName: "Alice",
       floatedCards: ["Counterspell"],
       floatedCardsSet: new Set(["Counterspell"]),
+      floatedCardsKey: "draft-1:3",
     });
-    useDraftStore.setState({ activeDraft: "draft-1" });
 
-    // Stub fetch to prevent actual network calls from hydrateToken/fetchMySeat
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({}), { status: 401 })
-    );
-
-    // Switch to draft-2 (no token stored)
     useDraftStore.getState().setActiveDraft("draft-2");
 
-    // Auth state should be cleared synchronously
     const s = useLiveStore.getState();
-    expect(s.mySeat).toBe(null);
-    expect(s.displayName).toBe(null);
     expect(s.floatedCards).toEqual([]);
-  });
-
-  it("re-hydrates token for new draft from localStorage", () => {
-    localStorage.setItem("seatToken:draft-2", "tok-draft2");
-
-    useLiveStore.setState({
-      seatToken: "tok-draft1",
-      mySeat: 3,
-    });
-    useDraftStore.setState({ activeDraft: "draft-1" });
-
-    // Stub fetch for fetchMySeat
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ seat: 5, displayName: "Bob" }), { status: 200 })
-    );
-
-    // Switch to draft-2
-    useDraftStore.getState().setActiveDraft("draft-2");
-
-    // seatToken should be set from localStorage for draft-2
-    expect(useLiveStore.getState().seatToken).toBe("tok-draft2");
-    // mySeat is null until fetchMySeat resolves
-    expect(useLiveStore.getState().mySeat).toBe(null);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Poll cycle = 1 request (floats and seat identity folded into /live)
-// ---------------------------------------------------------------------------
-describe("liveStore — per-seat data from /live poll", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("does NOT call a separate /float endpoint when pollCount increments", async () => {
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    useLiveStore.setState({ seatToken: "tok-abc", mySeat: 2 });
-
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(JSON.stringify({ cards: [] }), { status: 200 }));
-
-    // Increment pollCount (simulating a poll cycle completing)
-    useDraftStore.setState({ pollCount: 1 });
-
-    // Let subscriptions fire
-    await new Promise((r) => setTimeout(r, 0));
-
-    // Floats arrive in the `me` field of the /live response, never from a
-    // separate /float request per poll.
-    const urls = fetchSpy.mock.calls.map((call) => call[0]);
-    expect(urls).not.toContain("/api/drafts/draft-1/float");
-  });
-
-  it("applies floats and display name from me field in /live response without separate fetch", () => {
-    useLiveStore.setState({ mySeat: 3 });
-
-    _applyMeDataForTest({
-      seat: 3,
-      displayName: "Alice",
-      floatedCards: ["Counterspell"],
-    });
-
-    const state = useLiveStore.getState();
-    expect(state.floatedCards).toEqual(["Counterspell"]);
-    expect(state.floatedCardsSet.has("Counterspell")).toBe(true);
-    expect(state.displayName).toBe("Alice");
-  });
-
-  it("keeps floatedCards reference stable when content is unchanged", () => {
-    const originalFloats = ["Bolt"];
-    useLiveStore.setState({
-      mySeat: 1,
-      floatedCards: originalFloats,
-      floatedCardsSet: new Set(originalFloats),
-    });
-
-    _applyMeDataForTest({
-      seat: 1,
-      displayName: null,
-      floatedCards: ["Bolt"],
-    });
-
-    // Reference must be stable when content is identical
-    expect(useLiveStore.getState().floatedCards).toBe(originalFloats);
-  });
-
-  it("resolves mySeat from first poll me response when mySeat is null", () => {
-    useLiveStore.setState({ mySeat: null });
-
-    _applyMeDataForTest({
-      seat: 5,
-      displayName: "Bob",
-      floatedCards: [],
-    });
-
-    expect(useLiveStore.getState().mySeat).toBe(5);
-  });
-
-  it("skips applying me when seat does not match resolved mySeat", () => {
-    useLiveStore.setState({ mySeat: 2, floatedCards: [] });
-
-    _applyMeDataForTest({
-      seat: 7, // wrong seat
-      displayName: null,
-      floatedCards: ["Force of Will"],
-    });
-
-    // Floats must not be updated when seat doesn't match
-    expect(useLiveStore.getState().floatedCards).toHaveLength(0);
+    expect(s.floatedCardsSet.size).toBe(0);
+    expect(s.floatedCardsKey).toBeNull();
   });
 });
 
@@ -1664,11 +917,7 @@ describe("liveStore — draft-switch deck-state reset", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
   });
 
   afterEach(() => {
@@ -1676,15 +925,10 @@ describe("liveStore — draft-switch deck-state reset", () => {
     vi.useRealTimers();
   });
 
-  it("cancels a pending debounced save when switching drafts — no PUT fires", async () => {
+  it("cancels a pending debounced save when switching drafts — nothing is stored", async () => {
     vi.useFakeTimers();
 
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-A" });
-    useLiveStore.setState({ seatToken: "tok-A" });
+    useDraftStore.setState({ activeDraft: "draft-A", selectedSeat: 1 });
 
     // Trigger a deck change to schedule a debounced save for draft-A
     useLiveStore.getState().dispatchDeck({
@@ -1699,19 +943,14 @@ describe("liveStore — draft-switch deck-state reset", () => {
     // Advance past the debounce timer
     await vi.advanceTimersByTimeAsync(1500);
 
-    // No deck-state PUT should have been made — the save was for draft-A but
-    // activeDraft is now draft-B
-    const deckStatePuts = fetchSpy.mock.calls.filter(
-      (c) => String(c[0]).includes("deck-state") && (c[1] as RequestInit)?.method === "PUT"
-    );
-    expect(deckStatePuts).toHaveLength(0);
+    // The save was for draft-A but activeDraft is now draft-B
+    expect(localStorage.getItem("localDeckState:draft-A:1")).toBeNull();
   });
 
-  it("resets deck-builder state when switching to a new draft", async () => {
+  it("resets deck-builder state when switching to a new draft", () => {
     // Set up draft-A with a non-empty deck state
     useDraftStore.setState({ activeDraft: "draft-A" });
     useLiveStore.setState({
-      seatToken: "tok-A",
       deckState: {
         ...createEmptyDeckState("draft-A", 3),
         zones: { deck: { "mv-2": ["Bolt"] }, sideboard: {} },
@@ -1721,31 +960,21 @@ describe("liveStore — draft-switch deck-state reset", () => {
       viewingSharedDeck: true,
     });
 
-    // Mock fetch: return 404 for deck-state (no saved state) so fetchDeckState
-    // completes without loading new content
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 404 }));
-
     // Switch to draft-B — synchronous reset must wipe deck state immediately
     useDraftStore.getState().setActiveDraft("draft-B");
 
-    // The synchronous part of the subscription resets state immediately
-    // (deckSaveStatus and viewingSharedDeck are synchronous)
     expect(useLiveStore.getState().deckSaveStatus).toBe("idle");
     expect(useLiveStore.getState().viewingSharedDeck).toBe(false);
     expect(useLiveStore.getState().deckState.draftId).toBe("");
     // mv-2 zone from draft-A must be empty (reset wipes all cards)
     expect(useLiveStore.getState().deckState.zones.deck["mv-2"]).toEqual([]);
-
-    // After async fetchDeckState runs (404 = no state, still marks ready)
-    await new Promise((r) => setTimeout(r, 0));
     expect(useLiveStore.getState().deckReady).toBe(true);
   });
 
-  it("leaves deck builder empty when draft-B has no token, deckReady becomes true", async () => {
+  it("leaves deck builder empty when draft-B has no seat selected, deckReady becomes true", () => {
     // draft-A was loaded with a deck
     useDraftStore.setState({ activeDraft: "draft-A" });
     useLiveStore.setState({
-      seatToken: "tok-A",
       deckState: {
         ...createEmptyDeckState("draft-A", 2),
         zones: { deck: { "mv-3": ["Counterspell"] }, sideboard: {} },
@@ -1753,19 +982,13 @@ describe("liveStore — draft-switch deck-state reset", () => {
       deckReady: true,
     });
 
-    // Switch to draft-B where no token is stored in localStorage
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-
     useDraftStore.getState().setActiveDraft("draft-B");
 
-    // Give async actions (hydrateToken, fetchDeckState) a tick to run
-    await new Promise((r) => setTimeout(r, 0));
-
     const s = useLiveStore.getState();
-    // No token for draft-B, so fetchDeckState skips the server fetch
-    // but must still mark deckReady true with an EMPTY deck (no draft-A content)
+    expect(useDraftStore.getState().selectedSeat).toBeNull();
+    // fetchDeckState loads nothing without a seat, but must still mark
+    // deckReady true with an EMPTY deck (no draft-A content)
     expect(s.deckReady).toBe(true);
-    expect(s.seatToken).toBeNull();
     // draft-A's zones must not bleed through — either absent or empty
     const mv3Zone = s.deckState.zones.deck["mv-3"];
     expect(mv3Zone === undefined || mv3Zone.length === 0).toBe(true);
@@ -1814,17 +1037,12 @@ describe("liveStore — shareDeck", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Poll identity churn — idle polls produce zero deck-state PUTs (Task 23)
+// Poll identity churn — idle polls produce zero deck saves (Task 23)
 // ---------------------------------------------------------------------------
-describe("liveStore — idle poll cycles produce zero deck-state PUTs", () => {
+describe("liveStore — idle poll cycles produce zero deck saves", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
-    Object.defineProperty(window, "location", {
-      value: new URL("http://localhost:3000/"),
-      writable: true,
-      configurable: true,
-    });
   });
 
   afterEach(() => {
@@ -1832,19 +1050,15 @@ describe("liveStore — idle poll cycles produce zero deck-state PUTs", () => {
     vi.useRealTimers();
   });
 
-  it("3 idle poll cycles with deck builder previously opened → zero deck-state PUTs and stable deckState reference", async () => {
+  it("3 idle poll cycles with deck builder previously opened → zero deck saves and stable deckState reference", async () => {
     // Simulates the scenario: user opened the deck builder, then closed it.
     // deckBuilderActive is now false (fixed by Task 23), so syncDeckWithPicks
-    // does not run, and the deck is not marked dirty → no PUTs.
+    // does not run, and the deck is not marked dirty → nothing is saved.
     vi.useFakeTimers();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
-
-    useDraftStore.setState({ activeDraft: "draft-1" });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: 1 });
     useLiveStore.setState({
-      seatToken: "tok-abc",
       deckReady: true,
       deckBuilderActive: false, // modal was closed, deckBuilderActive reset
     });
@@ -1865,12 +1079,7 @@ describe("liveStore — idle poll cycles produce zero deck-state PUTs", () => {
 
     // deckState reference must be unchanged — no rebuild occurred
     expect(useLiveStore.getState().deckState).toBe(deckStateRef);
-
-    // No deck-state PUTs must have fired
-    const deckStatePuts = fetchSpy.mock.calls.filter(
-      (c) => String(c[0]).includes("deck-state") && (c[1] as RequestInit)?.method === "PUT"
-    );
-    expect(deckStatePuts).toHaveLength(0);
+    expect(localStorage.getItem("localDeckState:draft-1:1")).toBeNull();
   });
 });
 
@@ -1883,13 +1092,12 @@ function makeLoadedBoard(): BoardData {
     phase: "playing",
     seatNames: {},
     bannedCards: [],
-    isSheetDraft: false,
     redactedSeats: [],
   };
 }
 
 // ---------------------------------------------------------------------------
-// syncDeckWithPicks — auth gating, speculative dedup, identity handling
+// syncDeckWithPicks — floats while peeking, speculative dedup, identity handling
 // ---------------------------------------------------------------------------
 describe("liveStore — syncDeckWithPicks", () => {
   beforeEach(() => {
@@ -1914,7 +1122,6 @@ describe("liveStore — syncDeckWithPicks", () => {
     useLiveStore.setState({
       deckBuilderActive: false,
       deckReady: true,
-      mySeat: 1,
     });
     showLoadedDeck(1);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
@@ -1933,7 +1140,6 @@ describe("liveStore — syncDeckWithPicks", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: false,
-      mySeat: 1,
     });
     showLoadedDeck(1);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
@@ -1950,7 +1156,6 @@ describe("liveStore — syncDeckWithPicks", () => {
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: true,
-      mySeat: 1,
     });
     showLoadedDeck(1);
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
@@ -1962,13 +1167,11 @@ describe("liveStore — syncDeckWithPicks", () => {
     expect(useLiveStore.getState().deckState).toBe(initialDeckState);
   });
 
-  it("includes picks in canonical cards when authed (mySeat === selectedSeat)", () => {
+  it("includes the seat's picks in canonical cards", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 2,
-      floatedCards: [],
     });
     showLoadedDeck(2);
     useCardStore.setState({
@@ -1985,16 +1188,15 @@ describe("liveStore — syncDeckWithPicks", () => {
     expect(allCards).toContain("Counterspell");
   });
 
-  it("auth-gated: excludes floated cards when mySeat !== selectedSeat", () => {
+  it("excludes floated cards while peeking at the seat", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 1, // authed as seat 1
-      floatedCards: ["Force of Will", "Brainstorm"],
+      isPeekingSeat: true,
     });
-    // Viewing seat 2's deck — not authed
     showLoadedDeck(2);
+    useLiveStore.setState({ floatedCards: ["Force of Will", "Brainstorm"] });
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -2003,20 +1205,20 @@ describe("liveStore — syncDeckWithPicks", () => {
     const { deckState } = useLiveStore.getState();
     const allCards = Object.values(deckState.zones.deck).flat();
     expect(allCards).toContain("Lightning Bolt"); // picks still included
-    // Speculative cards excluded because not authed for this seat
+    // Speculative cards excluded: a peek shows the seat as drafted
     expect(allCards).not.toContain("Force of Will");
     expect(allCards).not.toContain("Brainstorm");
   });
 
-  it("auth-gated: includes floated cards when mySeat === selectedSeat", () => {
+  it("includes the seat's floated cards", () => {
     useLiveStore.setState({
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 3,
-      floatedCards: ["Force of Will", "Brainstorm"],
     });
     showLoadedDeck(3);
+    // Selecting the seat loads its stored floats, so these are set after it.
+    useLiveStore.setState({ floatedCards: ["Force of Will", "Brainstorm"] });
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -2034,10 +1236,10 @@ describe("liveStore — syncDeckWithPicks", () => {
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 4,
-      floatedCards: ["Brainstorm", "Brainstorm"],
     });
     showLoadedDeck(4);
+    // Selecting the seat loads its stored floats, so these are set after it.
+    useLiveStore.setState({ floatedCards: ["Brainstorm", "Brainstorm"] });
     useCardStore.setState({ seatCardList: [], scryfallDataMap: new Map() });
 
     const syncDeck = makeSyncDeckWithPicks(useLiveStore.getState);
@@ -2054,10 +1256,10 @@ describe("liveStore — syncDeckWithPicks", () => {
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 5,
-      floatedCards: ["Lightning Bolt"],
     });
     showLoadedDeck(5);
+    // Selecting the seat loads its stored floats, so these are set after it.
+    useLiveStore.setState({ floatedCards: ["Lightning Bolt"] });
     // Lightning Bolt is both picked AND floated
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: new Map() });
 
@@ -2087,10 +1289,10 @@ describe("liveStore — deck row migration", () => {
   };
   const scryfallData = new Map([[counterspell.name, counterspell]]);
 
-  function deckStatePutBodies(fetchSpy: MockInstance<typeof fetch>): DeckState[] {
-    return fetchSpy.mock.calls
-      .filter((c) => String(c[0]).includes("deck-state") && (c[1] as RequestInit)?.method === "PUT")
-      .map((c) => JSON.parse(String((c[1] as RequestInit).body)) as DeckState);
+  function savedDecks(setItemSpy: MockInstance<Storage["setItem"]>): DeckState[] {
+    return setItemSpy.mock.calls
+      .filter(([key]) => key === "localDeckState:draft-1:1")
+      .map(([, value]) => JSON.parse(value) as DeckState);
   }
 
   /** A deck state whose maindeck holds Counterspell in the given column. Omitting
@@ -2134,7 +1336,6 @@ describe("liveStore — deck row migration", () => {
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 1,
       dispatchDeck: (action: DeckAction) => {
         dispatched.push(action.type);
       },
@@ -2152,7 +1353,6 @@ describe("liveStore — deck row migration", () => {
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: true,
-      mySeat: 1,
       deckState: deckStateWithCounterspell("mv-2"),
     });
     useCardStore.setState({ seatCardList: ["Lightning Bolt"], scryfallDataMap: scryfallData });
@@ -2185,16 +1385,12 @@ describe("liveStore — deck row migration", () => {
 
   it("does not mark the deck dirty when the state is already at the current version", async () => {
     vi.useFakeTimers();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
     useLiveStore.setState({
-      seatToken: "tok-abc",
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 1,
       deckState: deckStateWithCounterspell("nc-mv-2", 1),
     });
     useCardStore.setState({ seatCardList: ["Counterspell"], scryfallDataMap: scryfallData });
@@ -2204,21 +1400,17 @@ describe("liveStore — deck row migration", () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(useLiveStore.getState().deckState).toBe(deckStateRef);
-    expect(deckStatePutBodies(fetchSpy)).toHaveLength(0);
+    expect(savedDecks(setItemSpy)).toHaveLength(0);
   });
 
   it("persists the migration once for a pre-split deck", async () => {
     vi.useFakeTimers();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
     useLiveStore.setState({
-      seatToken: "tok-abc",
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 1,
       deckState: deckStateWithCounterspell("mv-2"),
     });
     useCardStore.setState({ seatCardList: ["Counterspell"], scryfallDataMap: scryfallData });
@@ -2227,15 +1419,15 @@ describe("liveStore — deck row migration", () => {
     syncDeck();
     await vi.advanceTimersByTimeAsync(2000);
 
-    const bodies = deckStatePutBodies(fetchSpy);
+    const bodies = savedDecks(setItemSpy);
     expect(bodies).toHaveLength(1);
     expect(bodies[0].zones.deck["nc-mv-2"]).toEqual(["Counterspell"]);
     expect(bodies[0].version).toBe(1);
 
-    // The version stamp makes every later sync a no-op — no second PUT.
+    // The version stamp makes every later sync a no-op — no second save.
     syncDeck();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(deckStatePutBodies(fetchSpy)).toHaveLength(1);
+    expect(savedDecks(setItemSpy)).toHaveLength(1);
   });
 
   it("re-runs the sync when scryfallDataMap arrives", async () => {
@@ -2248,7 +1440,6 @@ describe("liveStore — deck row migration", () => {
       deckBuilderActive: true,
       deckReady: true,
       viewingSharedDeck: false,
-      mySeat: 1,
       deckState: deckStateWithCounterspell("mv-2"),
     });
     await vi.advanceTimersByTimeAsync(100);
@@ -2258,176 +1449,6 @@ describe("liveStore — deck row migration", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     expect(useLiveStore.getState().deckState.zones.deck["nc-mv-2"]).toEqual(["Counterspell"]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Viewing a seat that isn't yours: the deck builder must neither show nor
-// save the viewer's own deck.
-// ---------------------------------------------------------------------------
-describe("liveStore — viewing another seat's deck", () => {
-  const OWN_SEAT = 3;
-  const liveBoard = (): BoardData => ({ ...makeSheetBoard(), isSheetDraft: false });
-
-  let deckStateGets: number;
-  let deckStatePuts: DeckState[];
-  let holdDeckStateGet: Promise<void> | null;
-
-  beforeEach(() => {
-    localStorage.clear();
-    resetStores();
-    vi.useFakeTimers();
-    deckStateGets = 0;
-    deckStatePuts = [];
-    holdDeckStateGet = null;
-
-    const ownDeck = createEmptyDeckState("live-1", OWN_SEAT);
-    ownDeck.basicLands.Island = 8;
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url.endsWith("/deck-state")) {
-        if (init?.method === "PUT") {
-          deckStatePuts.push(JSON.parse(init.body as string) as DeckState);
-          return new Response(JSON.stringify({ ok: true }), { status: 200 });
-        }
-        deckStateGets++;
-        if (holdDeckStateGet) await holdDeckStateGet;
-        return new Response(JSON.stringify(ownDeck), { status: 200 });
-      }
-      if (url.endsWith("/me")) {
-        return new Response(JSON.stringify({ seat: OWN_SEAT, displayName: null }), { status: 200 });
-      }
-      return new Response("{}", { status: 500 });
-    });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  async function signInAndView(seat: number) {
-    localStorage.setItem("seatToken:live-1", "tok-3");
-    useDraftStore.setState({ activeDraft: "live-1", selectedSeat: seat });
-    useDraftStore.setState({ board: liveBoard() });
-    await vi.advanceTimersByTimeAsync(0);
-  }
-
-  function setIslands(count: number) {
-    useLiveStore.getState().dispatchDeck({
-      type: "SET_BASICS",
-      basics: { Plains: 0, Island: count, Swamp: 0, Mountain: 0, Forest: 0 },
-      scryfallData: new Map(),
-    });
-  }
-
-  it("loads your own deck when your own seat is selected", async () => {
-    await signInAndView(OWN_SEAT);
-
-    expect(useLiveStore.getState().deckState.seat).toBe(OWN_SEAT);
-    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(8);
-  });
-
-  it("starts another seat from an empty deck, not your saved one", async () => {
-    await signInAndView(4);
-
-    const { deckState, deckReady } = useLiveStore.getState();
-    expect(deckReady).toBe(true);
-    expect(deckState.draftId).toBe("live-1");
-    expect(deckState.seat).toBe(4);
-    expect(deckState.basicLands.Island).toBe(0);
-  });
-
-  it("does not request your deck when switching to another seat", async () => {
-    await signInAndView(OWN_SEAT);
-    const getsBefore = deckStateGets;
-
-    useDraftStore.getState().setSelectedSeat(4);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(useLiveStore.getState().deckState.seat).toBe(4);
-    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
-    expect(deckStateGets).toBe(getsBefore);
-  });
-
-  it("never saves edits made while viewing another seat", async () => {
-    await signInAndView(OWN_SEAT);
-    useDraftStore.getState().setSelectedSeat(4);
-    await vi.advanceTimersByTimeAsync(0);
-
-    setIslands(5);
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(5);
-    expect(deckStatePuts).toHaveLength(0);
-  });
-
-  it("discards your own deck if it arrives after you switched to another seat", async () => {
-    let release = () => {};
-    holdDeckStateGet = new Promise((resolve) => {
-      release = resolve;
-    });
-    await signInAndView(OWN_SEAT);
-    useDraftStore.getState().setSelectedSeat(4);
-    await vi.advanceTimersByTimeAsync(0);
-
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(useLiveStore.getState().deckState.seat).toBe(4);
-    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
-  });
-
-  it("saves your unsaved edit to your own seat when you switch away", async () => {
-    await signInAndView(OWN_SEAT);
-    setIslands(6);
-
-    useDraftStore.getState().setSelectedSeat(4);
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(deckStatePuts).toHaveLength(1);
-    expect(deckStatePuts[0].seat).toBe(OWN_SEAT);
-    expect(deckStatePuts[0].basicLands.Island).toBe(6);
-  });
-
-  it("reloads your deck when you return to your own seat", async () => {
-    await signInAndView(OWN_SEAT);
-    useDraftStore.getState().setSelectedSeat(4);
-    await vi.advanceTimersByTimeAsync(0);
-
-    useDraftStore.getState().setSelectedSeat(OWN_SEAT);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(useLiveStore.getState().deckState.seat).toBe(OWN_SEAT);
-    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(8);
-  });
-
-  it("gives a spectator a separate deck for each seat", async () => {
-    useDraftStore.setState({ activeDraft: "live-1", selectedSeat: 1 });
-    useDraftStore.setState({ board: liveBoard() });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(useLiveStore.getState().deckState.seat).toBe(1);
-    setIslands(7);
-
-    useDraftStore.getState().setSelectedSeat(2);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(useLiveStore.getState().deckState.draftId).toBe("live-1");
-    expect(useLiveStore.getState().deckState.seat).toBe(2);
-    expect(useLiveStore.getState().deckState.basicLands.Island).toBe(0);
-  });
-
-  it("fills the other seat's deck from its picks", async () => {
-    await signInAndView(OWN_SEAT);
-    useLiveStore.getState().setDeckBuilderActive(true);
-    useDraftStore.getState().setSelectedSeat(4);
-    useCardStore.setState({ seatCardList: ["Counterspell"] });
-    await vi.advanceTimersByTimeAsync(100);
-
-    const deck = Object.values(useLiveStore.getState().deckState.zones.deck).flat();
-    expect(deck).toEqual(["Counterspell"]);
-    expect(deckStatePuts).toHaveLength(0);
   });
 });
 
@@ -2451,7 +1472,7 @@ describe("liveStore — peekSeat", () => {
     const sharedDeck = createEmptyDeckState("sheet-1", 3);
     sharedDeck.basicLands.Island = 9;
     useLiveStore.getState().enterSharedView("sheet-1", 3, sharedDeck);
-    useDraftStore.setState({ board: makeSheetBoard() });
+    useDraftStore.setState({ board: makeBoard() });
     await vi.advanceTimersByTimeAsync(0);
     expect(useLiveStore.getState().deckState.basicLands.Island).toBe(9);
 
@@ -2470,7 +1491,7 @@ describe("liveStore — peekSeat", () => {
 
   it("saves a pending local edit before moving to another draft", async () => {
     useDraftStore.setState({ activeDraft: "sheet-1", selectedSeat: 3 });
-    useDraftStore.setState({ board: makeSheetBoard() });
+    useDraftStore.setState({ board: makeBoard() });
     await vi.advanceTimersByTimeAsync(0);
     useLiveStore.getState().dispatchDeck({
       type: "SET_BASICS",

@@ -46,9 +46,6 @@ function resetStores() {
   });
 
   useLiveStore.setState({
-    seatToken: null,
-    mySeat: null,
-    displayName: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
     deckState: createEmptyDeckState("", 0),
@@ -80,10 +77,9 @@ describe("getCardStatus", () => {
     expect(getCardStatus("Fury")).toBe("picked");
   });
 
-  it("returns 'floated' when authed and card is in floatedCards", () => {
+  it("returns 'floated' when a seat is selected and card is in floatedCards", () => {
     useDraftStore.setState({ selectedSeat: 3 });
     useLiveStore.setState({
-      mySeat: 3,
       floatedCards: ["Dark Ritual"],
       floatedCardsSet: new Set(["Dark Ritual"]),
     });
@@ -93,7 +89,6 @@ describe("getCardStatus", () => {
   it("'floated' takes priority over 'picked'", () => {
     useDraftStore.setState({ selectedSeat: 3 });
     useLiveStore.setState({
-      mySeat: 3,
       floatedCards: ["Dark Ritual"],
       floatedCardsSet: new Set(["Dark Ritual"]),
     });
@@ -110,85 +105,13 @@ describe("getCardStatus", () => {
     expect(getCardStatus("Unknown Card")).toBe("none");
   });
 
-  it("does not return 'floated' when not authed (mySeat is null)", () => {
-    useDraftStore.setState({ selectedSeat: 1 });
+  it("does not return 'floated' with no seat selected", () => {
+    useDraftStore.setState({ selectedSeat: null });
     useLiveStore.setState({
-      mySeat: null,
       floatedCards: ["Ponder"],
       floatedCardsSet: new Set(["Ponder"]),
     });
     expect(getCardStatus("Ponder")).toBe("none");
-  });
-
-  it("does not return 'floated' when mySeat differs from selectedSeat", () => {
-    useDraftStore.setState({ selectedSeat: 1 });
-    useLiveStore.setState({
-      mySeat: 2,
-      floatedCards: ["Force of Will"],
-      floatedCardsSet: new Set(["Force of Will"]),
-    });
-    expect(getCardStatus("Force of Will")).toBe("none");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// getCardStatus — local deck mode
-// ---------------------------------------------------------------------------
-
-describe("getCardStatus — local deck mode", () => {
-  beforeEach(() => {
-    resetStores();
-  });
-
-  it("reports floated without auth when local deck mode is active", () => {
-    // activeDraft is set before board: the activeDraft subscription clears
-    // board on every switch, so a board set in the same call would be wiped
-    // straight back out.
-    useDraftStore.setState({ activeDraft: "sheet-1" });
-    useDraftStore.setState({
-      selectedSeat: 3,
-      board: {
-        picks: [],
-        numSeats: 10,
-        picksPerPlayer: 45,
-        doublePickAfterRound: null,
-        phase: "complete",
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: true,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      floatedCards: ["Sylvan Library"],
-      floatedCardsSet: new Set(["Sylvan Library"]),
-    });
-
-    expect(getCardStatus("Sylvan Library")).toBe("floated");
-  });
-
-  it("does not report floated for live-draft spectators", () => {
-    useDraftStore.setState({ activeDraft: "live-1" });
-    useDraftStore.setState({
-      selectedSeat: 3,
-      board: {
-        picks: [],
-        numSeats: 10,
-        picksPerPlayer: 45,
-        doublePickAfterRound: null,
-        phase: "drafting",
-        seatNames: {},
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-    useLiveStore.setState({
-      floatedCards: ["Sylvan Library"],
-      floatedCardsSet: new Set(["Sylvan Library"]),
-    });
-
-    expect(getCardStatus("Sylvan Library")).toBe("none");
   });
 });
 

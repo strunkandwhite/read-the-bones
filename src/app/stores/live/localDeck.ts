@@ -1,20 +1,12 @@
 /**
- * Local deck mode — deck-builder persistence for synced sheet drafts.
+ * Browser persistence for the deck builder.
  *
- * Sheet drafts have no seat tokens, so speculative cards ("Add to Deck
- * Builder", the float analog) and the WIP deck arrangement are persisted in
- * localStorage instead of the token-authed API. Keys are scoped by draftId
- * AND seat so prospective decks never leak between seats.
+ * Speculative cards ("Add to Deck Builder") and the WIP deck arrangement are
+ * kept in localStorage. Keys are scoped by draftId AND seat so prospective
+ * decks never leak between seats.
  */
-import { useDraftStore } from "../draftStore";
 import { migrateDeckState } from "@/core/deckBuilder";
 import type { DeckState } from "@/core/types";
-
-/** True when the active draft is sheet-synced and a seat is selected. */
-export function getLocalDeckMode(): boolean {
-  const { board, selectedSeat } = useDraftStore.getState();
-  return board?.isSheetDraft === true && selectedSeat !== null;
-}
 
 function floatsKey(draftId: string, seat: number): string {
   return `localFloats:${draftId}:${seat}`;

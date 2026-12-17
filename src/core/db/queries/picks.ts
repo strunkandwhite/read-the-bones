@@ -237,7 +237,7 @@ export async function getStandings(
 }
 
 // ============================================================================
-// Live Draft Pick Queries
+// Draft Board Pick Queries
 // ============================================================================
 
 /**
@@ -337,20 +337,14 @@ export async function getPicksWithCardDetails(
  * and seat display names. The caller (route) assembles these into the "sig"
  * string that the client echoes back on subsequent polls. If everything is
  * identical on the next poll, the route can skip the heavy board queries.
- *
- * When `seat` is provided (authenticated callers), a per-seat freshness marker
- * `~<floatCount>` is appended to the sig, so floats added or removed on another
- * device for the same seat break the short-circuit within one polling interval.
  */
 export async function getLiveStateSig(
   client: Client,
-  draftId: string,
-  seat?: number
+  draftId: string
 ): Promise<{ latestPickN: number; sig: string }> {
-  // These four reads are mutually independent: the seat marker depends only on
-  // `seat` (a function argument), not on the other three queries' results, so
-  // all of them can be issued as one round trip instead of four serial ones.
-  const [pickResult, metaResult, namesResult, seatResult] = await Promise.all([
+  // These three reads are mutually independent, so all of them can be issued
+  // as one round trip instead of three serial ones.
+  const [pickResult, metaResult, namesResult] = await Promise.all([
     // Fetch latest pick number
     client.execute({
       sql: "SELECT COALESCE(MAX(pick_n), 0) as latest FROM pick_events WHERE draft_id = ?",
@@ -371,15 +365,6 @@ export async function getLiveStateSig(
       sql: `SELECT COALESCE(display_name, '') AS name FROM seat_tokens WHERE draft_id = ? ORDER BY seat`,
       args: [draftId],
     }),
-
-    // When a seat is authenticated, this feeds a per-seat freshness marker so that
-    // float changes made on another device (same seat) break the short-circuit.
-    seat !== undefined
-      ? client.execute({
-          sql: `SELECT COUNT(*) AS float_count FROM floated_cards WHERE draft_id = ? AND seat = ?`,
-          args: [draftId, seat],
-        })
-      : null,
   ]);
 
   const latestPickN = pickResult.rows[0].latest as number;
@@ -390,14 +375,9 @@ export async function getLiveStateSig(
   const seatNamesCsv = namesResult.rows.map((r) => r.name as string).join(":");
 
   // Compose sig: pipe-delimited so it's unambiguous to compare as a string.
-  // A rename changes seatNamesCsv; a phase change changes phase; a new match
+  // A changed seat name changes seatNamesCsv; a phase change changes phase; a new match
   // changes matchCount; a new pick changes latestPickN (checked separately).
-  let sig = `${phase}|${matchCount}|${seatNamesCsv}`;
-
-  if (seatResult) {
-    const floatCount = (seatResult.rows[0].float_count as number | null) ?? 0;
-    sig = `${sig}~${floatCount}`;
-  }
+  const sig = `${phase}|${matchCount}|${seatNamesCsv}`;
 
   return { latestPickN, sig };
 }

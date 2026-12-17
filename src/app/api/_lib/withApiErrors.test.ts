@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import { withApiErrors } from "./withApiErrors";
-import { AppError, AuthError, NotFoundError } from "@/core/errors";
+import { AppError, NotFoundError } from "@/core/errors";
 
 function makeRequest() {
   return new NextRequest(new URL("http://localhost:3000/api/test"));
@@ -33,17 +33,6 @@ describe("withApiErrors", () => {
 
     expect(res.status).toBe(422);
     expect(body.error).toBe("Custom error");
-  });
-
-  it("maps AuthError (AppError subclass) to 401", async () => {
-    const handler = vi.fn().mockRejectedValue(new AuthError("Unauthorized"));
-    const wrapped = withApiErrors(handler, "[test]");
-
-    const res = await wrapped(makeRequest());
-    const body = await res.json();
-
-    expect(res.status).toBe(401);
-    expect(body.error).toBe("Unauthorized");
   });
 
   it("maps NotFoundError (AppError subclass) to 404", async () => {

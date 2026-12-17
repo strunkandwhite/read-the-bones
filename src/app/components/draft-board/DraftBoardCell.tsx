@@ -6,7 +6,6 @@ interface DraftBoardCellProps {
   cardName: string | null;
   colorIdentity: string[];
   isActive?: boolean;
-  isMyColumn?: boolean;
   /** True when this cell's seat opted out of data collection. */
   isRedacted?: boolean;
   /** Pick number this cell represents, used with latestPickN to decide whether
@@ -83,7 +82,6 @@ export function DraftBoardCell({
   cardName,
   colorIdentity,
   isActive = false,
-  isMyColumn = false,
   isRedacted = false,
   pickN,
   latestPickN,
@@ -97,7 +95,7 @@ export function DraftBoardCell({
 
   const displayName = showRedacted ? "[REDACTED]" : cardName;
 
-  // Tint picks by color identity (layered over the my-column blue so both show).
+  // Tint picks by color identity.
   const colorTint = cardName !== null ? colorIdentityGradient(colorIdentity) : null;
 
   return (
@@ -106,7 +104,7 @@ export function DraftBoardCell({
         padding: 0,
         minWidth: "130px",
         position: "relative",
-        backgroundColor: isMyColumn ? "rgba(59,130,246,0.06)" : "transparent",
+        backgroundColor: "transparent",
         backgroundImage: colorTint ?? undefined,
         border: isActive ? "2px dashed #3b82f6" : "1px solid #333",
         animation: isActive ? "pulse-border 1.5s ease-in-out infinite" : undefined,

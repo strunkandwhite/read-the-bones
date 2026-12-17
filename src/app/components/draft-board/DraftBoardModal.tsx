@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useCallback, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useDraftStore } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
 import { useCardStore } from "@/app/stores/cardStore";
 import { useScrollLock } from "@/app/hooks/useScrollLock";
 import { getNextPick } from "@/core/snakeDraft";
@@ -35,14 +34,10 @@ export function DraftBoardModal({
   const board = useDraftStore((s) => s.board);
   const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
   const pollFailed = useDraftStore((s) => s.pollFailed);
-  const patchSeatName = useDraftStore((s) => s.patchSeatName);
 
   // Card store
   const availableCount = useCardStore((s) => s.availableCount);
   const bannedCardNames = useCardStore((s) => s.cardData).bannedCardNames;
-
-  // Live store
-  const mySeat = useLiveStore((s) => s.mySeat);
 
   useScrollLock(isOpen);
 
@@ -52,15 +47,6 @@ export function DraftBoardModal({
   useEffect(() => {
     if (isOpen) backdropRef.current?.focus();
   }, [isOpen]);
-
-  const handleUpdateDisplayName = useCallback(
-    async (name: string) => {
-      if (mySeat !== null) patchSeatName(mySeat, name || `Seat ${mySeat}`);
-      await useLiveStore.getState().updateDisplayName(name);
-      await useDraftStore.getState().refreshNow();
-    },
-    [mySeat, patchSeatName]
-  );
 
   const phase = board?.phase ?? "unknown";
   const badgeColors = PHASE_BADGE_COLORS[phase] ?? { bg: "bg-zinc-700", text: "text-zinc-400" };
@@ -151,10 +137,8 @@ export function DraftBoardModal({
               >
                 <DraftBoardMatrix
                   board={board}
-                  mySeat={mySeat}
                   nextPickN={nextPick?.pickNumber ?? null}
                   latestPickN={liveDraftStatus?.latestPickN ?? null}
-                  onUpdateDisplayName={handleUpdateDisplayName}
                 />
               </CollapsibleSection>
               <div className="shrink-0">

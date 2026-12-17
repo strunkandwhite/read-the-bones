@@ -8,8 +8,6 @@ import { PoolSelector } from "./PoolSelector";
 import { HowItWorks } from "./HowItWorks";
 import { useDraftStore } from "../stores/draftStore";
 import { useCardStore } from "../stores/cardStore";
-import { useLiveStore } from "../stores/liveStore";
-import { useIsAuthed } from "../stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
 
 interface SettingsProps {
@@ -42,11 +40,7 @@ export function Settings({ linkedSeason, onOpenSeason }: SettingsProps) {
   // post-interaction, so this never runs during SSR prerender).
   const isLocal = useMemo(() => isLocalClient(), []);
 
-  // Live store
-  const mySeat = useLiveStore((s) => s.mySeat);
-
   const activeDrafts = syncStatus.activeDrafts;
-  const isAuthed = useIsAuthed();
   const seatNames = board?.seatNames;
 
   // effectivePoolAsOfDraft: canonical computation from the store selector.
@@ -212,26 +206,6 @@ export function Settings({ linkedSeason, onOpenSeason }: SettingsProps) {
 
             {/* Scrollable content */}
             <div className="flex-1 overflow-y-auto px-6 py-4">
-              {isAuthed && mySeat != null && (
-                <div className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-800/40 bg-emerald-950/40 px-3 py-2 text-xs text-emerald-400">
-                  <svg
-                    className="h-3.5 w-3.5 shrink-0"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
-                    />
-                  </svg>
-                  Logged in to {drafts.find((d) => d.id === activeDraft)?.name ?? activeDraft} as{" "}
-                  {seatNames?.[String(mySeat)] || `Seat ${mySeat}`}
-                </div>
-              )}
-
               <HowItWorks />
 
               {/* Draft view section */}
@@ -424,8 +398,8 @@ export function Settings({ linkedSeason, onOpenSeason }: SettingsProps) {
                     )}
                   </label>
                   <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-                    Evaluates the Gone by next pick column at this pick instead of the live
-                    draft&apos;s current pick. Empty = automatic.
+                    Evaluates the Gone by next pick column at this pick instead of the draft&apos;s
+                    current pick. Empty = automatic.
                   </p>
                 </div>
               )}
@@ -443,7 +417,7 @@ export function Settings({ linkedSeason, onOpenSeason }: SettingsProps) {
                   Clear local state
                 </button>
                 <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  Resets draft selection, seat tokens, and deck builder data.
+                  Resets draft selection and deck builder data.
                 </p>
               </div>
             </div>

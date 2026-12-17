@@ -161,7 +161,7 @@ export type BasicLandCounts = {
 };
 
 /**
- * Complete deck builder state, persisted server-side via /api/drafts/[id]/deck-state.
+ * Complete deck builder state, saved in the browser and in shared deck snapshots.
  */
 export type DeckState = {
   draftId: string;

@@ -5,7 +5,7 @@ type Handler<TArgs extends unknown[]> = (...args: TArgs) => Promise<NextResponse
 
 /**
  * Wraps a route handler with standard error handling:
- * - AppError and its subclasses (AuthError, NotFoundError) → their status code + message
+ * - AppError and its subclasses (NotFoundError) → their status code + message
  * - Everything else → console.error(label, err) + generic 500
  *
  * The wrapper is transparent to success paths and preserves every route's

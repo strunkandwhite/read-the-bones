@@ -11,6 +11,6 @@ export * from "./winningDecks";
 export * from "./stats";
 export * from "./decks";
 export * from "./search";
-export * from "./seatTokens";
+export * from "./seatNames";
 export * from "./matches";
 export * from "./seasons";

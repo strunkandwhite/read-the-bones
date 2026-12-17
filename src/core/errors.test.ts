@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AppError, AuthError, NotFoundError } from "./errors";
+import { AppError, NotFoundError } from "./errors";
 
 describe("AppError", () => {
   it("sets message and statusCode", () => {
@@ -11,21 +11,6 @@ describe("AppError", () => {
 
   it("is an instance of Error", () => {
     const err = new AppError("oops", 500);
-    expect(err).toBeInstanceOf(Error);
-  });
-});
-
-describe("AuthError", () => {
-  it("sets statusCode to 401", () => {
-    const err = new AuthError("Missing seat token");
-    expect(err.statusCode).toBe(401);
-    expect(err.message).toBe("Missing seat token");
-    expect(err.name).toBe("AuthError");
-  });
-
-  it("is instanceof AppError and Error", () => {
-    const err = new AuthError("Invalid seat token");
-    expect(err).toBeInstanceOf(AppError);
     expect(err).toBeInstanceOf(Error);
   });
 });

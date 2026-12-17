@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createClient, type Client } from "@libsql/client";
-import { getWipDeck, upsertWipDeck, createSnapshot, getSnapshot } from "./decks";
+import { createSnapshot, getSnapshot } from "./decks";
 
 let client: Client;
 
@@ -48,65 +48,6 @@ const sampleDeckState = {
   basicLands: { Plains: 0, Island: 0, Swamp: 0, Mountain: 0, Forest: 0 },
 };
 
-describe("getWipDeck", () => {
-  it("returns null when no WIP exists", async () => {
-    const result = await getWipDeck(client, "tarkir", 1);
-    expect(result).toBeNull();
-  });
-
-  it("returns WIP deck state after upsert", async () => {
-    await upsertWipDeck(client, "tarkir", 1, sampleDeckState);
-    const result = await getWipDeck(client, "tarkir", 1);
-    expect(result).not.toBeNull();
-    expect(result!.draftId).toBe("tarkir");
-    expect(result!.seat).toBe(1);
-    expect(result!.deckState.zones.deck["mv-0-1"]).toEqual(["Card A"]);
-  });
-
-  it("does not return snapshots", async () => {
-    await createSnapshot(client, sampleDeckState);
-    const result = await getWipDeck(client, "tarkir", 1);
-    expect(result).toBeNull();
-  });
-});
-
-describe("upsertWipDeck", () => {
-  it("creates a new WIP row", async () => {
-    await upsertWipDeck(client, "tarkir", 1, sampleDeckState);
-    const result = await client.execute({
-      sql: "SELECT * FROM decks WHERE kind = 'wip'",
-      args: [],
-    });
-    expect(result.rows.length).toBe(1);
-    expect(result.rows[0].draft_id).toBe("tarkir");
-  });
-
-  it("updates existing WIP row on conflict", async () => {
-    await upsertWipDeck(client, "tarkir", 1, sampleDeckState);
-    const updated = {
-      ...sampleDeckState,
-      zones: {
-        ...sampleDeckState.zones,
-        deck: { ...sampleDeckState.zones.deck, "mv-0-1": ["Card B"] },
-      },
-    };
-    await upsertWipDeck(client, "tarkir", 1, updated);
-    const result = await getWipDeck(client, "tarkir", 1);
-    expect(result!.deckState.zones.deck["mv-0-1"]).toEqual(["Card B"]);
-  });
-
-  it("allows separate WIP rows for different seats", async () => {
-    await upsertWipDeck(client, "tarkir", 1, sampleDeckState);
-    const seat2 = { ...sampleDeckState, seat: 2 };
-    await upsertWipDeck(client, "tarkir", 2, seat2);
-    const result = await client.execute({
-      sql: "SELECT * FROM decks WHERE kind = 'wip'",
-      args: [],
-    });
-    expect(result.rows.length).toBe(2);
-  });
-});
-
 describe("createSnapshot", () => {
   it("creates an immutable snapshot with a generated ID", async () => {
     const { deckId } = await createSnapshot(client, sampleDeckState);
@@ -141,13 +82,11 @@ describe("getSnapshot", () => {
   });
 
   it("does not return WIP rows", async () => {
-    await upsertWipDeck(client, "tarkir", 1, sampleDeckState);
-    const row = await client.execute({
-      sql: "SELECT id FROM decks WHERE kind = 'wip'",
-      args: [],
+    await client.execute({
+      sql: "INSERT INTO decks (id, draft_id, seat, deck_state, kind) VALUES (?, ?, ?, ?, 'wip')",
+      args: ["wip-deck-id", "tarkir", 1, JSON.stringify(sampleDeckState)],
     });
-    const wipId = row.rows[0].id as string;
-    const result = await getSnapshot(client, wipId);
+    const result = await getSnapshot(client, "wip-deck-id");
     expect(result).toBeNull();
   });
 });

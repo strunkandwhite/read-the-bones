@@ -232,44 +232,6 @@ describe("draftStore — poolAsOfDraft", () => {
 });
 
 // ---------------------------------------------------------------------------
-// patchSeatName
-// ---------------------------------------------------------------------------
-describe("draftStore — patchSeatName", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    resetStore();
-  });
-
-  it("updates board.seatNames when board is present", () => {
-    useDraftStore.setState({
-      board: {
-        picks: [],
-        numSeats: 8,
-        picksPerPlayer: 45,
-        doublePickAfterRound: null,
-        phase: "drafting",
-        seatNames: { "1": "Alice", "2": "Bob" },
-        bannedCards: [],
-        isSheetDraft: false,
-        redactedSeats: [],
-      },
-    });
-
-    useDraftStore.getState().patchSeatName(2, "Charlie");
-    const board = useDraftStore.getState().board!;
-    expect(board.seatNames["2"]).toBe("Charlie");
-    // Other seat names are preserved
-    expect(board.seatNames["1"]).toBe("Alice");
-  });
-
-  it("is a no-op when board is null", () => {
-    expect(useDraftStore.getState().board).toBeNull();
-    useDraftStore.getState().patchSeatName(1, "Test");
-    expect(useDraftStore.getState().board).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Polling logic
 // ---------------------------------------------------------------------------
 describe("draftStore — polling", () => {
@@ -325,20 +287,6 @@ describe("draftStore — polling", () => {
     syncInProgress: false,
     activeDrafts: [],
   };
-
-  it("board.isSheetDraft maps from the /live response", async () => {
-    mockFetchResponses({ ...baseLiveData, isSheetDraft: true }, baseSyncData);
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    await useDraftStore.getState().refreshNow();
-    expect(useDraftStore.getState().board?.isSheetDraft).toBe(true);
-  });
-
-  it("board.isSheetDraft defaults to false when absent from the response", async () => {
-    mockFetchResponses(baseLiveData, baseSyncData);
-    useDraftStore.setState({ activeDraft: "draft-1" });
-    await useDraftStore.getState().refreshNow();
-    expect(useDraftStore.getState().board?.isSheetDraft).toBe(false);
-  });
 
   it("startPolling triggers fetch of /live and /sync-status", async () => {
     const fetchSpy = mockFetchResponses(baseLiveData, baseSyncData);
@@ -1188,7 +1136,6 @@ function boardFixture(draftId: string): BoardData {
     phase: "drafting",
     seatNames: { "1": "Alice" },
     bannedCards: [],
-    isSheetDraft: false,
     redactedSeats: [],
   };
 }
@@ -1223,9 +1170,8 @@ describe("draftStore — draft switch clears board", () => {
 
     useDraftStore.setState({ activeDraft: "draft-b" });
 
-    // Consumers derive taken cards and the local-deck mode from board, and a
-    // deck save triggered in this window would write draft-a's cards to
-    // draft-b's seat.
+    // Consumers derive taken cards from board, and a deck rebuilt in this
+    // window would put draft-a's cards in draft-b's seat.
     expect(useDraftStore.getState().board).toBeNull();
     expect(useDraftStore.getState().liveDraftStatus).toBeNull();
   });

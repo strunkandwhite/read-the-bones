@@ -23,7 +23,7 @@ import { useSlowRenderTracking } from "../../hooks/useSlowRenderTracking";
 import { useLiveStore } from "../../stores/liveStore";
 import { useDraftStore } from "../../stores/draftStore";
 import { useCardStore } from "../../stores/cardStore";
-import { useIsAuthed, useIsDeckLoading, useLocalDeckMode } from "../../stores/selectors";
+import { useIsDeckLoading } from "../../stores/selectors";
 
 interface DeckBuilderPanelProps {
   draftName: string;
@@ -58,10 +58,8 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
 
   const viewedSeat = selectedSeat ?? state.seat;
   const isDeckLoading = useIsDeckLoading();
-  const isAuthed = useIsAuthed();
-  const localDeckMode = useLocalDeckMode();
   const isReadOnly = useLiveStore((s) => s.isPeekingSeat);
-  const effectiveFloatedCards = (isAuthed || localDeckMode) && !isReadOnly ? floatedCards : [];
+  const effectiveFloatedCards = isReadOnly ? [] : floatedCards;
 
   const [showBasicLands, setShowBasicLands] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
@@ -214,12 +212,6 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
           </span>
         </div>
         <div className="flex items-center gap-2">
-          {saveStatus === "saving" && (
-            <span className="flex items-center gap-1.5 text-xs text-zinc-500">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-400" />
-              Saving
-            </span>
-          )}
           {saveStatus === "saved" && (
             <span className="flex items-center gap-1.5 text-xs text-emerald-400/80">
               <svg

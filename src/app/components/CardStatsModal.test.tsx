@@ -39,7 +39,6 @@ vi.mock("@/app/stores/liveStore", () => {
     vi.fn(),
     {
       getState: vi.fn(() => ({
-        mySeat: null,
         floatedCardsSet: new Set(),
       })),
     }
@@ -52,8 +51,6 @@ vi.mock("@/app/stores/selectors", () => ({
   getImageUrl: vi.fn((name: string | null) =>
     name ? "https://cards.scryfall.io/normal/front/bolt.jpg" : undefined
   ),
-  useIsAuthed: vi.fn(() => false),
-  useLocalDeckMode: vi.fn(() => false),
 }));
 
 vi.mock("@/core/isLocal", () => ({
@@ -73,8 +70,7 @@ function setupStoreMocks(
     selectedCard?: string | null;
     isOpen?: boolean;
     activeDraft?: string | null;
-    liveDraftPhase?: string | null;
-    mySeat?: number | null;
+    boardPhase?: string | null;
     selectedSeat?: number | null;
     partners?: PartnerEntry[];
     cubeCardNames?: string[];
@@ -99,14 +95,13 @@ function setupStoreMocks(
   const draftState: Record<string, unknown> = {
     activeDraft: overrides.activeDraft ?? null,
     board:
-      overrides.liveDraftPhase || overrides.picks
-        ? { phase: overrides.liveDraftPhase ?? "drafting", picks: overrides.picks ?? [] }
+      overrides.boardPhase || overrides.picks
+        ? { phase: overrides.boardPhase ?? "drafting", picks: overrides.picks ?? [] }
         : null,
     selectedSeat: overrides.selectedSeat ?? null,
   };
 
   const liveState: Record<string, unknown> = {
-    mySeat: overrides.mySeat ?? null,
     addFloat: vi.fn(),
     removeFloat: vi.fn(),
   };
@@ -169,7 +164,6 @@ describe("CardStatsModal", () => {
     (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       (selector: (state: Record<string, unknown>) => unknown) =>
         selector({
-          mySeat: null,
           addFloat: vi.fn(),
           removeFloat: vi.fn(),
         })
@@ -178,32 +172,26 @@ describe("CardStatsModal", () => {
     expect(container.children.length).toBe(0);
   });
 
-  it("shows the Float button during a live draft when signed in", async () => {
-    const { useCardStatus, useIsAuthed } = await import("@/app/stores/selectors");
+  it("shows Add to Deck Builder when a seat is selected", async () => {
+    const { useCardStatus } = await import("@/app/stores/selectors");
     (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue("none");
-    (useIsAuthed as ReturnType<typeof vi.fn>).mockReturnValue(true);
 
-    setupStoreMocks({
-      activeDraft: "test-draft",
-      liveDraftPhase: "drafting",
-      mySeat: 1,
-      selectedSeat: 1,
-    });
+    setupStoreMocks({ activeDraft: "test-draft", boardPhase: "complete", selectedSeat: 1 });
     render(<CardStatsModal />);
-    expect(screen.getByText("Float")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add to Deck Builder" })).toBeTruthy();
   });
 
-  it("shows no action buttons for historical drafts", () => {
+  it("shows no action buttons with no seat selected", () => {
+    setupStoreMocks({ activeDraft: "test-draft", boardPhase: "drafting" });
     render(<CardStatsModal />);
-    expect(screen.queryByRole("button", { name: "Float" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove from Deck Builder" })).toBeNull();
   });
 
   describe("action button interactions", () => {
     async function setupWithActions(status: "none" | "floated" | "picked" | "taken" = "none") {
-      const { useCardStatus, useIsAuthed } = await import("@/app/stores/selectors");
+      const { useCardStatus } = await import("@/app/stores/selectors");
       (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue(status);
-      (useIsAuthed as ReturnType<typeof vi.fn>).mockReturnValue(true);
 
       const addFloat = vi.fn();
       const removeFloat = vi.fn();
@@ -228,7 +216,6 @@ describe("CardStatsModal", () => {
       (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
-            mySeat: 1,
             addFloat,
             removeFloat,
           })
@@ -236,22 +223,21 @@ describe("CardStatsModal", () => {
       return { addFloat, removeFloat, clearSelectedCard };
     }
 
-    it("clicking Float button calls addFloat with the selected card", async () => {
+    it("clicking Add to Deck Builder calls addFloat with the selected card", async () => {
       const { addFloat } = await setupWithActions();
       render(<CardStatsModal />);
 
-      const floatBtn = screen.getByText("Float");
-      fireEvent.click(floatBtn);
+      fireEvent.click(screen.getByRole("button", { name: "Add to Deck Builder" }));
 
       expect(addFloat).toHaveBeenCalledWith("Lightning Bolt");
     });
 
-    it("clicking Unfloat on a floated card calls removeFloat with the selected card", async () => {
+    it("clicking Remove from Deck Builder on an added card calls removeFloat with the selected card", async () => {
       const { removeFloat } = await setupWithActions("floated");
       render(<CardStatsModal />);
 
-      expect(screen.queryByText("Float")).toBeNull();
-      fireEvent.click(screen.getByText("Unfloat"));
+      expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Remove from Deck Builder" }));
 
       expect(removeFloat).toHaveBeenCalledWith("Lightning Bolt");
     });
@@ -260,24 +246,26 @@ describe("CardStatsModal", () => {
       await setupWithActions("picked");
       render(<CardStatsModal />);
 
-      expect(screen.queryByRole("button", { name: "Float" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Unfloat" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove from Deck Builder" })).toBeNull();
     });
 
     it("shows no action button for a card whose every copy is taken", async () => {
       await setupWithActions("taken");
       render(<CardStatsModal />);
 
-      expect(screen.queryByRole("button", { name: "Float" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Unfloat" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove from Deck Builder" })).toBeNull();
     });
 
-    it("clicking Float disables the button (actionPending) for at least ACTION_PENDING_MIN_MS", async () => {
+    it("clicking Add to Deck Builder disables the button (actionPending) for at least ACTION_PENDING_MIN_MS", async () => {
       vi.useFakeTimers();
       await setupWithActions();
       render(<CardStatsModal />);
 
-      const floatBtn = screen.getByText("Float") as HTMLButtonElement;
+      const addButton = (): HTMLButtonElement =>
+        screen.getByRole("button", { name: "Add to Deck Builder" });
+      const floatBtn = addButton();
       expect(floatBtn.disabled).toBe(false);
 
       await act(async () => {
@@ -287,7 +275,7 @@ describe("CardStatsModal", () => {
       });
 
       // Immediately after click — the button should be disabled (actionPending)
-      expect((screen.getByText("Float") as HTMLButtonElement).disabled).toBe(true);
+      expect(addButton().disabled).toBe(true);
 
       // After timer fires, actionPending clears
       await act(async () => {
@@ -296,35 +284,6 @@ describe("CardStatsModal", () => {
       });
 
       vi.useRealTimers();
-    });
-  });
-
-  describe("local deck mode", () => {
-    async function setupLocalDeckMode(status: "none" | "floated") {
-      const { useCardStatus, useIsAuthed, useLocalDeckMode } =
-        await import("@/app/stores/selectors");
-      (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue(status);
-      (useIsAuthed as ReturnType<typeof vi.fn>).mockReturnValue(false);
-      (useLocalDeckMode as ReturnType<typeof vi.fn>).mockReturnValue(true);
-      setupStoreMocks({ activeDraft: "sheet-draft", liveDraftPhase: "complete", selectedSeat: 2 });
-    }
-
-    afterEach(async () => {
-      const { useLocalDeckMode } = await import("@/app/stores/selectors");
-      (useLocalDeckMode as ReturnType<typeof vi.fn>).mockReturnValue(false);
-    });
-
-    it("labels the add button Add to Deck Builder", async () => {
-      await setupLocalDeckMode("none");
-      render(<CardStatsModal />);
-      expect(screen.getByRole("button", { name: "Add to Deck Builder" })).toBeTruthy();
-    });
-
-    it("labels the remove button Remove from Deck Builder", async () => {
-      await setupLocalDeckMode("floated");
-      render(<CardStatsModal />);
-      expect(screen.getByRole("button", { name: "Remove from Deck Builder" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
     });
   });
 
@@ -350,7 +309,6 @@ describe("CardStatsModal", () => {
       (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
-            mySeat: null,
             addFloat: vi.fn(),
             removeFloat: vi.fn(),
           })
@@ -384,7 +342,6 @@ describe("CardStatsModal", () => {
       (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
-            mySeat: null,
             addFloat: vi.fn(),
             removeFloat: vi.fn(),
           })
@@ -421,7 +378,6 @@ describe("CardStatsModal", () => {
       (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
-            mySeat: null,
             addFloat: vi.fn(),
             removeFloat: vi.fn(),
           })

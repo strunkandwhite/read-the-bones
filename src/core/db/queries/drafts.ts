@@ -102,18 +102,17 @@ export async function getDraft(client: Client, draftId: string): Promise<DraftDe
 }
 
 // ============================================================================
-// Live Draft Queries
+// Draft Metadata Queries
 // ============================================================================
 
 export interface DraftMeta {
   phase: string;
   numSeats: number;
   picksPerPlayer: number;
-  /** Google Sheet id for sheet-synced drafts; null for live (in-app) drafts. */
-  sheetId: string | null;
   /**
    * Last single-pick round ("Double Picks After:" from the sheet). Null for
-   * live drafts, which derive the double-pick region heuristically.
+   * drafts that never recorded one, which derive the double-pick region
+   * heuristically.
    */
   doublePickAfterRound: number | null;
   /** `cardNameKey` of each banned card; test with `.has(cardNameKey(name))`. */
@@ -128,7 +127,7 @@ export interface DraftMeta {
  */
 export async function getDraftMeta(client: Client, draftId: string): Promise<DraftMeta | null> {
   const result = await client.execute({
-    sql: "SELECT phase, num_seats, picks_per_player, banned_cards, sheet_id, double_pick_after_round FROM drafts WHERE draft_id = ?",
+    sql: "SELECT phase, num_seats, picks_per_player, banned_cards, double_pick_after_round FROM drafts WHERE draft_id = ?",
     args: [draftId],
   });
   if (result.rows.length === 0) return null;
@@ -138,7 +137,6 @@ export async function getDraftMeta(client: Client, draftId: string): Promise<Dra
     phase: row.phase as string,
     numSeats: row.num_seats as number,
     picksPerPlayer: row.picks_per_player as number,
-    sheetId: (row.sheet_id as string | null) ?? null,
     doublePickAfterRound: (row.double_pick_after_round as number | null) ?? null,
     bannedCardKeys: parseBannedCardKeys(bannedCardsRaw),
     bannedCardsDisplay: parseBannedCardNames(bannedCardsRaw),

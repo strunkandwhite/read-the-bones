@@ -44,14 +44,13 @@ export interface BoardData {
   picksPerPlayer: number;
   /**
    * Last single-pick round ("Double Picks After:" from the sheet). Null for
-   * live drafts, which derive the double-pick region heuristically.
+   * drafts that never recorded one, which derive the double-pick region
+   * heuristically.
    */
   doublePickAfterRound: number | null;
   phase: string;
   seatNames: Record<string, string>;
   bannedCards: string[];
-  /** True when this draft syncs from a Google Sheet (no seat tokens exist). */
-  isSheetDraft: boolean;
   /**
    * 1-indexed seats opted out of data collection, sorted ascending. Always
    * present (empty array when nothing is redacted) — components should not
@@ -133,7 +132,6 @@ interface DraftState {
 
   // Data actions
   setPoolAsOfDraft: (draftId: string | null) => void;
-  patchSeatName: (seat: number, name: string) => void;
 
   // Selector: returns the effective pool-as-of draft.
   // When an active draft is selected it takes precedence; otherwise falls back
@@ -169,46 +167,11 @@ let appliedGeneration = -1;
 // Last acknowledged /live state signature, echoed back to the server as ?since=&sig=
 // for the change short-circuit. null means "no previous successful response" (first
 // poll or draft switch) — ensures the first poll always fetches the full payload.
-// When a seat token is present, the server includes a per-seat freshness marker
-// (~floatCount) in the sig so cross-device float changes also break it.
 let lastLiveSig: { pickN: number; sig: string } | null = null;
 
 // Visibility-change listener reference — stored so it can be removed in
 // stopPolling and _resetPollingState without leaking duplicate handlers.
 let visibilityHandler: (() => void) | null = null;
-
-// Provider callback registered by liveStore to supply the current seat token
-// without creating a circular import (draftStore → liveStore → draftStore).
-// Initialized to null; liveStore registers it at module load time.
-let getSeatToken: (() => string | null) | null = null;
-
-/**
- * Register a callback that returns the currently active seat token.
- * Called once by liveStore at initialization so poll fetches can attach the
- * token as X-Seat-Token, enabling the /live route to include per-seat data.
- */
-export function registerSeatTokenProvider(provider: () => string | null): void {
-  getSeatToken = provider;
-}
-
-// Per-seat data shape included in /live responses for authenticated callers.
-export interface LiveMeData {
-  seat: number;
-  displayName: string | null;
-  floatedCards: string[] | null;
-}
-
-// Callback registered by liveStore to apply per-seat `me` data from poll responses
-// without creating a circular import.
-let applyMeDataCallback: ((me: LiveMeData) => void) | null = null;
-
-/**
- * Register a callback that applies the per-seat `me` payload from /live.
- * Called once by liveStore at initialization.
- */
-export function registerApplyMeData(callback: (me: LiveMeData) => void): void {
-  applyMeDataCallback = callback;
-}
 
 /** Reset module-scoped polling state (for tests). */
 export function _resetPollingState() {
@@ -265,14 +228,8 @@ async function fetchPollData(draftId: string, generation: number) {
     liveUrl += `?since=${lastLiveSig.pickN}&sig=${encodeURIComponent(lastLiveSig.sig)}`;
   }
 
-  // Attach seat token when available so /live can return per-seat data
-  // (floatedCards, displayName), eliminating separate poll requests.
-  const seatToken = getSeatToken?.() ?? null;
-  const liveHeaders: Record<string, string> = {};
-  if (seatToken) liveHeaders["X-Seat-Token"] = seatToken;
-
   const fetches: [Promise<Response>, Promise<Response> | null] = [
-    fetch(liveUrl, seatToken ? { headers: liveHeaders } : undefined),
+    fetch(liveUrl),
     shouldFetchSync ? fetch("/api/sync-status") : null,
   ];
 
@@ -331,7 +288,6 @@ function applyPollResults(
       phase: liveData.phase as string,
       seatNames: liveData.seatNames as Record<string, string>,
       bannedCards: liveData.bannedCards as string[],
-      isSheetDraft: liveData.isSheetDraft === true,
       // Defensive fallback: an old cached response predating this field
       // should not leave downstream consumers with `undefined` where the
       // type promises an array.
@@ -386,16 +342,9 @@ function applyPollResults(
       JSON.stringify(board.picks) === JSON.stringify(prev.board.picks) &&
       JSON.stringify(board.seatNames) === JSON.stringify(prev.board.seatNames) &&
       JSON.stringify(board.bannedCards) === JSON.stringify(prev.board.bannedCards) &&
-      board.isSheetDraft === prev.board.isSheetDraft &&
       JSON.stringify(board.redactedSeats) === JSON.stringify(prev.board.redactedSeats)
         ? prev.board
         : board;
-
-    // If the route returned per-seat `me` data (authenticated caller), delegate
-    // to liveStore via the registered callback — avoids a circular import.
-    if (liveData.me !== undefined && applyMeDataCallback) {
-      applyMeDataCallback(liveData.me as LiveMeData);
-    }
 
     const stateUpdate: Partial<typeof state> = { pollCount: prev.pollCount + 1 };
     if (nextStatus !== prev.liveDraftStatus) stateUpdate.liveDraftStatus = nextStatus;
@@ -458,19 +407,6 @@ export const useDraftStore = create<DraftState>()(
     // --- Data actions ---
 
     setPoolAsOfDraft: (draftId) => set({ poolAsOfDraft: draftId }),
-
-    patchSeatName: (seat, name) => {
-      set((state) =>
-        state.board
-          ? {
-              board: {
-                ...state.board,
-                seatNames: { ...state.board.seatNames, [String(seat)]: name },
-              },
-            }
-          : {}
-      );
-    },
 
     fetchStandings: async () => {
       const { activeDraft } = get();

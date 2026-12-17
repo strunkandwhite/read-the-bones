@@ -39,9 +39,6 @@ function resetStores() {
     syncStatus: { lastSyncedAt: "0", syncInProgress: false, activeDrafts: [] },
   });
   useLiveStore.setState({
-    seatToken: null,
-    mySeat: null,
-    displayName: null,
     floatedCards: [],
     floatedCardsSet: new Set<string>(),
     deckState: createEmptyDeckState("", 0),
@@ -87,7 +84,7 @@ describe("useSharedDeckLoader", () => {
     };
 
     // Stub all network calls: the shared-deck fetch returns the deckState;
-    // other calls (hydrateToken side effects, fetchMySeat, etc.) return 401.
+    // any other call returns 401.
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         new Response(JSON.stringify(deckState), {
@@ -142,9 +139,9 @@ describe("useSharedDeckLoader", () => {
   });
 
   // -----------------------------------------------------------------------
-  // D3 regression: shared snapshot must NOT be replaced by viewer's WIP fetch
+  // D3 regression: shared snapshot must NOT be replaced by the viewer's own deck
   // -----------------------------------------------------------------------
-  it("viewer with a seat token: shared snapshot is NOT replaced by the WIP fetchDeckState response", async () => {
+  it("a viewer with their own deck for that seat still sees the shared snapshot", async () => {
     mockSearchParams.set("deck", "snap-id");
 
     const sharedDeck = {
@@ -165,8 +162,8 @@ describe("useSharedDeckLoader", () => {
       },
     };
 
-    // Pre-load: viewer has a token for this draft
-    localStorage.setItem("seatToken:draft-42", "viewer-token-xyz");
+    // The viewer has their own arrangement of the same seat saved in this browser.
+    localStorage.setItem("localDeckState:draft-42:2", JSON.stringify(viewerWipDeck));
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -176,14 +173,6 @@ describe("useSharedDeckLoader", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      if (url.endsWith("/deck-state")) {
-        // Simulate the viewer's own WIP deck arriving asynchronously
-        return new Response(JSON.stringify(viewerWipDeck), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      // fetchMySeat, fetchFloatedCards, etc.
       return new Response("{}", { status: 401 });
     });
 
@@ -193,7 +182,7 @@ describe("useSharedDeckLoader", () => {
       expect(useDraftStore.getState().activeDraft).toBe("draft-42");
     });
 
-    // Give fetchDeckState a chance to resolve (it should bail because viewingSharedDeck=true)
+    // Give any deck load a chance to run (it should bail because viewingSharedDeck=true)
     await new Promise((r) => setTimeout(r, 50));
 
     // viewingSharedDeck must still be true
@@ -207,23 +196,19 @@ describe("useSharedDeckLoader", () => {
   });
 
   // -----------------------------------------------------------------------
-  // D3: editing while viewing shared deck must never PUT to the server.
+  // D3: editing while viewing shared deck must never save it.
   // This test exercises dispatchDeck's guard directly — no hook needed.
   // -----------------------------------------------------------------------
-  it("editing while viewing a shared deck never triggers a PUT save", async () => {
+  it("editing while viewing a shared deck never saves it", async () => {
     vi.useFakeTimers();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 
     // Set up as if enterSharedView already ran: viewing a shared deck
-    useDraftStore.setState({ activeDraft: "draft-42" });
+    useDraftStore.setState({ activeDraft: "draft-42", selectedSeat: 2 });
     useLiveStore.setState({
-      seatToken: "viewer-token",
       viewingSharedDeck: true,
       deckState: createEmptyDeckState("draft-42", 2),
     });
-
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
 
     // Dispatch a user edit action (non-snapshot)
     useLiveStore.getState().dispatchDeck({
@@ -236,11 +221,7 @@ describe("useSharedDeckLoader", () => {
     vi.advanceTimersByTime(2000);
     await vi.advanceTimersByTimeAsync(0);
 
-    // No PUT should have been made
-    const putCalls = fetchSpy.mock.calls.filter(
-      (c) => (c[1] as RequestInit | undefined)?.method === "PUT"
-    );
-    expect(putCalls).toHaveLength(0);
+    expect(localStorage.getItem("localDeckState:draft-42:2")).toBeNull();
 
     vi.useRealTimers();
   });
@@ -254,7 +235,6 @@ describe("useSharedDeckLoader", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 401 }));
     useDraftStore.setState({ activeDraft: "draft-42" });
     useLiveStore.setState({
-      seatToken: "my-token",
       viewingSharedDeck: true,
       deckState: createEmptyDeckState("draft-42", 2),
     });
@@ -269,14 +249,8 @@ describe("useSharedDeckLoader", () => {
 
     // Now verify a user edit schedules a save normally
     vi.useFakeTimers();
-    useLiveStore.setState({
-      seatToken: "my-token",
-      deckState: createEmptyDeckState("draft-99", 1),
-    });
-
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }));
+    useDraftStore.setState({ selectedSeat: 1 });
+    useLiveStore.setState({ deckState: createEmptyDeckState("draft-99", 1) });
 
     useLiveStore.getState().dispatchDeck({
       type: "SET_BASICS",
@@ -287,10 +261,8 @@ describe("useSharedDeckLoader", () => {
     vi.advanceTimersByTime(2000);
     await vi.advanceTimersByTimeAsync(0);
 
-    const putCalls = fetchSpy.mock.calls.filter(
-      (c) => (c[1] as RequestInit | undefined)?.method === "PUT"
-    );
-    expect(putCalls).toHaveLength(1);
+    const saved = JSON.parse(localStorage.getItem("localDeckState:draft-99:1")!);
+    expect(saved.basicLands.Plains).toBe(1);
 
     vi.useRealTimers();
   });

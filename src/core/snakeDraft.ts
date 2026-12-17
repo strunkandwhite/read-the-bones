@@ -10,7 +10,8 @@ export interface DerivePickSeatOptions {
   /**
    * Last single-pick round; double-pick rounds start after it. Sheet drafts
    * declare this in the sheet ("Double Picks After:") and it is stored on the
-   * draft. When null/undefined (live drafts), the floor(N/4) heuristic applies.
+   * draft. When null/undefined (the draft never recorded it), the floor(N/4)
+   * heuristic applies.
    */
   doublePickAfterRound?: number | null;
 }

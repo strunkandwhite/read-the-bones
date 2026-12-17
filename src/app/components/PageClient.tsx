@@ -70,7 +70,6 @@ export function PageClient({
   // Minimal store reads needed for layout decisions
   const activeDraft = useDraftStore((s) => s.activeDraft);
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  const setSelectedSeat = useDraftStore((s) => s.setSelectedSeat);
 
   const cardData = useCardStore((s) => s.cardData);
   const searchQuery = useCardStore((s) => s.searchQuery);
@@ -83,7 +82,6 @@ export function PageClient({
   const selectedDrafts = useDraftStore((s) => s.selectedDrafts);
   const isLoading = useCardStore((s) => s.isLoading);
   const selectCard = useCardStore((s) => s.selectCard);
-  const mySeat = useLiveStore((s) => s.mySeat);
   const setDeckBuilderActive = useLiveStore((s) => s.setDeckBuilderActive);
   const boardPhase = useDraftStore((s) => s.board?.phase);
 
@@ -151,13 +149,6 @@ export function PageClient({
   useEffect(() => {
     setIsLocalView(isLocalClient()); // eslint-disable-line react-hooks/set-state-in-effect -- intentional post-mount client detection
   }, []);
-
-  // When mySeat resolves from token auth, auto-select that seat
-  useEffect(() => {
-    if (mySeat !== null && selectedSeat === null) {
-      setSelectedSeat(mySeat);
-    }
-  }, [mySeat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useSharedDeckLoader({
     setDeckBuilderActive,

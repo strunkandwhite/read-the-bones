@@ -4,7 +4,7 @@ import { useEffect, useMemo, useCallback, useState, useRef } from "react";
 import { useCardStore } from "@/app/stores/cardStore";
 import { useDraftStore } from "@/app/stores/draftStore";
 import { useLiveStore } from "@/app/stores/liveStore";
-import { useCardStatus, getImageUrl, useIsAuthed, useLocalDeckMode } from "@/app/stores/selectors";
+import { useCardStatus, getImageUrl } from "@/app/stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
 import { colorPairBg } from "@/core/manaColors";
 import type { CardStatsData } from "@/app/stores/cardStore";
@@ -19,7 +19,7 @@ import { cardNameKey } from "@/core/cardNames";
 import type { PartnerEntry } from "@/core/partners";
 
 // Minimum duration (ms) to show the disabled state after an add or remove,
-// so the UI change is perceptible even if the server responds instantly.
+// so the UI change is perceptible even though the change itself is instant.
 const ACTION_PENDING_MIN_MS = 600;
 
 export function CardStatsModal() {
@@ -36,17 +36,14 @@ export function CardStatsModal() {
   // Draft store
   const activeDraft = useDraftStore((s) => s.activeDraft);
   const board = useDraftStore((s) => s.board);
-  const boardPhase = board?.phase;
+  const hasSeat = useDraftStore((s) => s.selectedSeat !== null);
 
   // Live store
   const addFloat = useLiveStore((s) => s.addFloat);
   const removeFloat = useLiveStore((s) => s.removeFloat);
 
-  const isAuthed = useIsAuthed();
-  const localDeckMode = useLocalDeckMode();
   const isOpen = !!selectedCard;
   const isLocal = useMemo(() => isLocalClient(), []);
-  const isLiveDraft = !!activeDraft && boardPhase === "drafting";
 
   const partnerStatuses = useMemo(
     () =>
@@ -63,7 +60,7 @@ export function CardStatsModal() {
   const cardStatus: CardStatus = useCardStatus(selectedCard ?? null);
 
   // Disable the button briefly after any action to prevent double-clicks.
-  // Re-enables after the server confirms (cardStatus changes) or 600ms, whichever is later.
+  // Re-enables after cardStatus changes or 600ms, whichever is later.
   const [actionPending, setActionPending] = useState(false);
   const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const minimumElapsedRef = useRef(false);
@@ -117,8 +114,6 @@ export function CardStatsModal() {
 
   if (!isOpen || !selectedCard) return null;
 
-  const canFloat = (isLiveDraft && isAuthed) || localDeckMode;
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
@@ -151,12 +146,11 @@ export function CardStatsModal() {
                 className="mx-auto w-[180px] rounded-lg sm:w-[220px]"
               />
             )}
-            {canFloat && (cardStatus === "none" || cardStatus === "floated") && (
+            {hasSeat && (cardStatus === "none" || cardStatus === "floated") && (
               <div className="mt-3 flex flex-col gap-2">
                 <FloatButton
                   isFloated={cardStatus === "floated"}
                   disabled={actionPending}
-                  localDeckMode={localDeckMode}
                   onFloat={handleFloat}
                   onUnfloat={handleUnfloat}
                 />
@@ -387,8 +381,6 @@ function StatRow({
 
 // --- Float button ---
 
-const FLOAT_TOOLTIP = "Private shortlist that shows up in your deck builder.";
-const UNFLOAT_TOOLTIP = "Drop this from your shortlist.";
 const ADD_TO_DECK_BUILDER_TOOLTIP =
   "Track this in your deck builder as a card you're hoping to get.";
 const REMOVE_FROM_DECK_BUILDER_TOOLTIP = "Stop tracking this card.";
@@ -396,27 +388,14 @@ const REMOVE_FROM_DECK_BUILDER_TOOLTIP = "Stop tracking this card.";
 interface FloatButtonProps {
   isFloated: boolean;
   disabled: boolean;
-  localDeckMode: boolean;
   onFloat: () => void;
   onUnfloat: () => void;
 }
 
 /** Add when the card is not floated, Remove when it is. */
-function FloatButton({ isFloated, disabled, localDeckMode, onFloat, onUnfloat }: FloatButtonProps) {
-  const label = isFloated
-    ? localDeckMode
-      ? "Remove from Deck Builder"
-      : "Unfloat"
-    : localDeckMode
-      ? "Add to Deck Builder"
-      : "Float";
-  const tooltip = isFloated
-    ? localDeckMode
-      ? REMOVE_FROM_DECK_BUILDER_TOOLTIP
-      : UNFLOAT_TOOLTIP
-    : localDeckMode
-      ? ADD_TO_DECK_BUILDER_TOOLTIP
-      : FLOAT_TOOLTIP;
+function FloatButton({ isFloated, disabled, onFloat, onUnfloat }: FloatButtonProps) {
+  const label = isFloated ? "Remove from Deck Builder" : "Add to Deck Builder";
+  const tooltip = isFloated ? REMOVE_FROM_DECK_BUILDER_TOOLTIP : ADD_TO_DECK_BUILDER_TOOLTIP;
 
   return (
     <button

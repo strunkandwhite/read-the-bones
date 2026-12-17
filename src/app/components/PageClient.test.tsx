@@ -155,9 +155,6 @@ describe("PageClient", () => {
       drafts: [],
     });
     useLiveStore.setState({
-      seatToken: null,
-      mySeat: null,
-      displayName: null,
       floatedCards: [],
       deckState: createEmptyDeckState("", 0),
       deckReady: false,
@@ -340,7 +337,10 @@ describe("PageClient", () => {
     async function renderWithSeat3() {
       const cardNames = ["Lightning Bolt", "Counterspell", "Brainstorm"];
       const props = makeTestProps({
-        cards: cardNames.map((cardName) => ({ ...makeTestProps().initialCardData.cards[0], cardName })),
+        cards: cardNames.map((cardName) => ({
+          ...makeTestProps().initialCardData.cards[0],
+          cardName,
+        })),
       });
       const board = {
         latestPickN: 1,
@@ -364,7 +364,6 @@ describe("PageClient", () => {
         phase: "playing",
         seatNames: {},
         bannedCards: [],
-        isSheetDraft: true,
         redactedSeats: [],
       };
       vi.spyOn(globalThis, "fetch").mockImplementation((input) => {

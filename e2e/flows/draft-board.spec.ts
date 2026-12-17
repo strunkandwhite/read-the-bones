@@ -12,7 +12,7 @@ const openBoard = (page: Page) =>
 test.describe("Draft board", () => {
   test.beforeEach(async ({ page }) => {
     await rememberSelection(page, { draftId: "gamma", seat: 3 });
-    await createMockContext(page, "sheet-draft");
+    await createMockContext(page, "draft");
   });
 
   test("draft board opens and closes", async ({ page }) => {
