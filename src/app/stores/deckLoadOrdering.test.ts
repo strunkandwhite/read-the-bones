@@ -43,6 +43,8 @@ describe("deck load ordering", () => {
   let latency: Record<string, number>;
   /** Picks by draft; a draft not listed has PICKS. */
   let podPicks: Record<string, { name: string; seat: number }[]>;
+  /** Copies of each card in a draft's cube; a card not listed has one. */
+  let cubeCopies: Record<string, Record<string, number>>;
 
   beforeEach(() => {
     vi.resetModules();
@@ -50,6 +52,7 @@ describe("deck load ordering", () => {
     localStorage.clear();
     latency = { live: 200, cards: 600 };
     podPicks = {};
+    cubeCopies = {};
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/drafts/other/live")) {
@@ -111,7 +114,7 @@ describe("deck load ordering", () => {
           // Only this pod's cube has the card, as with any older draft.
           cards: draftId === "d1" ? [PONDER] : [],
           takenCards: podPicks[draftId] ?? PICKS,
-          cubeCopies: {},
+          cubeCopies: cubeCopies[draftId] ?? {},
           draftIds: [],
           draftMetadata: {},
           completedDraftIds: [],
@@ -433,6 +436,74 @@ describe("deck load ordering", () => {
       expect(live.getState().floatedCards).toEqual([]);
       expect(storedFloats("d2", 2)).toBeNull();
       expect(storedFloats("d2", 5)).toEqual(["Wish"]);
+    });
+
+    it("a shared link to the viewer's own draft shows no added cards and stores none", async () => {
+      localStorage.setItem("localFloats:d1:3", JSON.stringify(["Wish"]));
+      localStorage.setItem("localFloats:d1:4", JSON.stringify(["Lotus"]));
+      const { live } = await openDraft("d1");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual(["Wish"]);
+
+      live.getState().enterSharedView("d1", 4, createEmptyDeckState("d1", 4));
+      expect(live.getState().floatedCards).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(live.getState().floatedCards).toEqual([]);
+      expect(storedFloats("d1", 3)).toEqual(["Wish"]);
+      expect(storedFloats("d1", 4)).toEqual(["Lotus"]);
+    });
+
+    /**
+     * B's cube has two copies of X and one is taken; A's cube has none, so
+     * until B's card data lands X counts as a single, taken copy.
+     */
+    function xHalfTakenInB() {
+      podPicks = { a: [{ name: "Wish", seat: 1 }], b: [{ name: "X", seat: 2 }] };
+      cubeCopies = { b: { X: 2 } };
+      latency = { ...latency, live: 100, cards: 600 };
+      localStorage.setItem("localFloats:b:3", JSON.stringify(["X"]));
+    }
+
+    /** Advances time in small steps, checking X is kept in storage and on screen. */
+    async function expectXKeptFor(
+      live: { getState: () => { floatedCards: string[] } },
+      ms: number
+    ) {
+      for (let elapsed = 0; elapsed < ms; elapsed += 10) {
+        await vi.advanceTimersByTimeAsync(10);
+        expect(storedFloats("b", 3)).toEqual(["X"]);
+        expect(live.getState().floatedCards).toEqual(["X"]);
+      }
+    }
+
+    it("switching drafts keeps a card whose other copy is free in the new draft", async () => {
+      xHalfTakenInB();
+      const { live, draft } = await openDraft("a");
+      await vi.advanceTimersByTimeAsync(2000);
+
+      draft.getState().setActiveDraft("b");
+      await expectXKeptFor(live, 3000);
+    });
+
+    it("page load keeps a card whose other copy is free, before the draft's card data lands", async () => {
+      xHalfTakenInB();
+      const { live } = await openDraft("b");
+      await expectXKeptFor(live, 3000);
+    });
+
+    it("drops the card once the new draft's card data shows every copy taken", async () => {
+      xHalfTakenInB();
+      podPicks.b = [
+        { name: "X", seat: 2 },
+        { name: "X", seat: 4 },
+      ];
+      const { live, draft } = await openDraft("a");
+      await vi.advanceTimersByTimeAsync(2000);
+
+      draft.getState().setActiveDraft("b");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(storedFloats("b", 3)).toEqual([]);
+      expect(live.getState().floatedCards).toEqual([]);
     });
   });
 });

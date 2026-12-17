@@ -79,8 +79,8 @@ export function makeRemoveFloat(set: SetState, get: GetState) {
  * cases remove the float; takenCardNamesSet only contains fully-taken names,
  * so a card with copies still available keeps its float.
  *
- * Waits for the selected draft's board: until it arrives, cardStore's taken
- * cards can still be the previous draft's.
+ * Waits for the selected draft's board and card data: until both arrive,
+ * cardStore's taken cards or copy counts can still be the previous draft's.
  */
 export function makeReconcileLocalFloats(set: SetState, get: GetState) {
   return (): void => {
@@ -90,7 +90,8 @@ export function makeReconcileLocalFloats(set: SetState, get: GetState) {
     // Floats still belong to a previously viewed seat while a switch is
     // mid-flight — never filter or persist them under the new identity.
     if (get().floatedCardsKey !== `${activeDraft}:${selectedSeat}`) return;
-    const { seatCardNames, takenCardNamesSet } = useCardStore.getState();
+    const { seatCardNames, takenCardNamesSet, isLoading } = useCardStore.getState();
+    if (isLoading) return;
     if (!seatCardNames && !takenCardNamesSet) return;
 
     const previous = get().floatedCards;

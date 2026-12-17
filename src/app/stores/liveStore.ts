@@ -199,11 +199,14 @@ useCardStore.subscribe(
 );
 
 // Picks held back for card details are added once the fetch ends, even if it
-// failed or had nothing new.
+// failed or had nothing new. Floats wait for the same fetch before being
+// reconciled, so they are reconciled here too.
 useCardStore.subscribe(
   (state) => state.isLoading,
   (isLoading) => {
-    if (!isLoading) syncDeckWithPicks();
+    if (isLoading) return;
+    useLiveStore.getState().reconcileLocalFloats();
+    syncDeckWithPicks();
   }
 );
 

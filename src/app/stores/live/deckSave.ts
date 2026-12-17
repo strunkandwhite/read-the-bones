@@ -228,7 +228,14 @@ export function makeEnterSharedView(set: SetState, get: GetState) {
     // (which otherwise sets viewingSharedDeck) does NOT fire when draftId/seat are
     // already the active ones, which would leave viewingSharedDeck false and let
     // the shared snapshot get persisted over the viewer's own local WIP deck.
-    set({ viewingSharedDeck: true });
+    // The viewer's own floats are not part of the snapshot, and a same-draft
+    // switch fires no subscription that would clear them.
+    set({
+      viewingSharedDeck: true,
+      floatedCards: [],
+      floatedCardsSet: new Set<string>(),
+      floatedCardsKey: null,
+    });
     enteringSharedView = true;
     try {
       useDraftStore.getState().setActiveDraft(draftId);
