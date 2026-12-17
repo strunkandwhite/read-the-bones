@@ -1,8 +1,13 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { createMockContext } from "../helpers/mock-api";
 import { rememberSelection } from "../helpers/selection";
 import { openDraftBoard } from "../helpers/assertions";
 import liveBoardFixture from "../fixtures/live-board.json" with { type: "json" };
+
+// The card table stays mounted behind the open board, so queries must be
+// scoped to the modal to say anything about what the board shows.
+const openBoard = (page: Page) =>
+  page.locator(".fixed.inset-0").filter({ has: page.getByLabel("Close draft board") });
 
 test.describe("Draft board", () => {
   test.beforeEach(async ({ page }) => {
@@ -16,20 +21,23 @@ test.describe("Draft board", () => {
 
     await openDraftBoard(page);
 
+    const board = openBoard(page);
+    await expect(board).toBeVisible();
+
     // Phase badge shows "drafting"
-    await expect(page.getByText("drafting")).toBeVisible();
+    await expect(board.getByText("drafting")).toBeVisible();
 
     // Seat names visible
-    await expect(page.getByText("Alice").first()).toBeVisible();
-    await expect(page.getByText("Bob").first()).toBeVisible();
+    await expect(board.getByText("Alice").first()).toBeVisible();
+    await expect(board.getByText("Bob").first()).toBeVisible();
 
     // Pick matrix shows existing picks
-    await expect(page.getByText("Sol Ring").first()).toBeVisible();
-    await expect(page.getByText("Brainstorm").first()).toBeVisible();
+    await expect(board.getByText("Sol Ring").first()).toBeVisible();
+    await expect(board.getByText("Brainstorm").first()).toBeVisible();
 
     // Close button works
     await page.getByLabel("Close draft board").click();
-    await expect(page.getByText("drafting")).not.toBeVisible();
+    await expect(board).toHaveCount(0);
   });
 
   test("board updates on poll", async ({ page }) => {
@@ -78,9 +86,14 @@ test.describe("Draft board", () => {
     await expect(page.locator("table")).toBeVisible();
 
     await openDraftBoard(page);
+    const board = openBoard(page);
+    await expect(board.getByText("Sol Ring").first()).toBeVisible();
+
+    // Before the update the board has no Sylvan Library pick.
+    await expect(board.getByText("Sylvan Library")).toHaveCount(0);
 
     // Wait for the new pick to appear in the board (poll cycle ~10s)
-    await expect(page.getByText("Sylvan Library")).toBeVisible({
+    await expect(board.getByText("Sylvan Library")).toBeVisible({
       timeout: 15000,
     });
   });
