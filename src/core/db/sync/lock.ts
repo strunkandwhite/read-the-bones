@@ -3,9 +3,8 @@
  *
  * The lock guards concurrent serverless cron executions — only one sync
  * runs at a time. updateLastSyncedAt tracks when the last successful sync
- * finished. getSyncStatus / getActiveDrafts / getActiveDraftInfo /
- * getLiveDraftingDrafts are the read-side queries consumed by /api/sync
- * and /api/sync-status.
+ * finished. getSyncStatus / getActiveDrafts / getActiveDraftInfo are the
+ * read-side queries consumed by /api/sync and /api/sync-status.
  */
 
 import type { Client } from "@libsql/client";
@@ -129,25 +128,8 @@ export async function getActiveDrafts(
 const PLAYING_SYNC_WINDOW_DAYS = 60;
 
 /**
- * In-app drafts currently in the drafting phase.
- *
- * Deliberately separate from getActiveDrafts, which filters on
- * `sheet_id IS NOT NULL` because its callers ingest from Google Sheets. Live
- * drafts have no sheet and need the opposite treatment: nothing to ingest, but
- * a turn that can stall on an absent player until something nudges it.
- */
-export async function getLiveDraftingDrafts(client: Client): Promise<string[]> {
-  const result = await client.execute({
-    sql: `SELECT draft_id FROM drafts WHERE phase = 'drafting' AND in_app = 1 ORDER BY draft_id`,
-    args: [],
-  });
-  return result.rows.map((row) => row.draft_id as string);
-}
-
-/**
  * Age backstop for the playing phase: pods that never record their full
- * round robin would otherwise sync forever. Only sheet drafts — live
- * (in-app) drafts manage their own lifecycle.
+ * round robin would otherwise sync forever.
  */
 export async function completeAgedPlayingDrafts(client: Client): Promise<number> {
   const result = await client.execute({
@@ -161,7 +143,7 @@ export async function completeAgedPlayingDrafts(client: Client): Promise<number>
 
 /**
  * Get all active drafts with seat counts (including those without sheet_id).
- * Used by /api/sync-status to report live-draft info to the client.
+ * Used by /api/sync-status to report active drafts to the client.
  */
 export async function getActiveDraftInfo(
   client: Client

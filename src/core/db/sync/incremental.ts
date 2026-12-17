@@ -351,7 +351,7 @@ export async function writeDraftShape(
   }
   if (parsedPicks.picksPerPlayer > 0) {
     await client.execute({
-      sql: "UPDATE drafts SET picks_per_player = ? WHERE draft_id = ? AND in_app = 0",
+      sql: "UPDATE drafts SET picks_per_player = ? WHERE draft_id = ?",
       args: [parsedPicks.picksPerPlayer, draftId],
     });
   }

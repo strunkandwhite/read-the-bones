@@ -286,8 +286,8 @@ export async function triggerAutoPickOnDemand(
   }
 
   // 2. Verify it is this seat's turn
-  // The highest pick taken, not how many rows exist: redaction and
-  // undo-pick both leave gaps in pick_n, and a count would then name an
+  // The highest pick taken, not how many rows exist: redaction
+  // leaves gaps in pick_n, and a count would then name an
   // occupied slot and collide with insertPickEvent's uniqueness guard
   // forever. The board and the live route derive the turn the same way.
   const latestPickN = await getLatestPickNumber(client, draftId);
@@ -514,69 +514,6 @@ async function insertPickAndCascade(
   return { picks, phaseChanged: false, newPhase: null };
 }
 
-/**
- * Re-evaluate auto-pick for whichever seat is currently on the clock, and cascade
- * from there.
- *
- * The cascade only ever runs as a side effect of a pick landing, and the client
- * trigger only runs in an open browser. That leaves a gap: a draft moving into
- * `drafting` re-arms on a seat nobody is watching, and because rotisserie order is
- * strict, no other seat can pick to restart the chain. Called from both CLI
- * transitions into `drafting` (`draft-start.ts` and `draft-admin.ts set-phase`)
- * so a resumed draft does not sit dead on an absent player.
- *
- * Safe to call at any time — returns an empty outcome when there is nothing to do.
- */
-export async function resumeAutoPickForCurrentSeat(
-  client: Client,
-  draftId: string
-): Promise<CascadeOutcome> {
-  const empty: CascadeOutcome = { picks: [], phaseChanged: false, newPhase: null };
-
-  const meta = await getDraftMeta(client, draftId);
-  if (!meta) return empty;
-  const { phase, numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys } = meta;
-  if (phase !== "drafting") return empty;
-
-  // The highest pick taken, not how many rows exist: redaction and
-  // undo-pick both leave gaps in pick_n, and a count would then name an
-  // occupied slot and collide with insertPickEvent's uniqueness guard
-  // forever. The board and the live route derive the turn the same way.
-  const latestPickN = await getLatestPickNumber(client, draftId);
-
-  const next = getNextPick(latestPickN, numSeats, picksPerPlayer, doublePickAfterRound);
-  if (!next) return empty;
-
-  const allSeatSettings = await getAllSeatSettings(client, draftId);
-  const seatSettings = allSeatSettings.get(next.seat);
-  if (!seatSettings?.autoPick) return empty;
-
-  const candidateResult = await selectAutoPickCandidateForSeat(
-    client,
-    draftId,
-    next.seat,
-    seatSettings,
-    allSeatSettings,
-    bannedCardKeys
-  );
-  if (candidateResult.kind !== "candidate") return empty;
-
-  return insertPickAndCascade(
-    client,
-    draftId,
-    {
-      seat: next.seat,
-      cardId: candidateResult.cardId,
-      cardName: candidateResult.cardName,
-      entryIndex: candidateResult.entryIndex,
-    },
-    latestPickN,
-    { numSeats, picksPerPlayer, doublePickAfterRound, bannedCardKeys },
-    allSeatSettings,
-    "resume"
-  );
-}
-
 // ============================================================================
 // Main entry point
 // ============================================================================
@@ -595,8 +532,8 @@ export async function processPick(
   }
 
   // 2. Derive whose turn it is
-  // The highest pick taken, not how many rows exist: redaction and
-  // undo-pick both leave gaps in pick_n, and a count would then name an
+  // The highest pick taken, not how many rows exist: redaction
+  // leaves gaps in pick_n, and a count would then name an
   // occupied slot and collide with insertPickEvent's uniqueness guard
   // forever. The board and the live route derive the turn the same way.
   const latestPickN = await getLatestPickNumber(client, input.draftId);

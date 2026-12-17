@@ -833,7 +833,7 @@ describe("processPick", () => {
   });
 
   // pick_n gaps are real: ingest-time redaction deletes an opted-out seat's
-  // rows, and draft:admin undo-pick removes any pick, not only the last. The
+  // rows. The
   // turn must follow the highest pick taken (`latest`, from getLatestPickNumber's
   // MAX(pick_n)), not how many rows remain: 10 picks taken, one deleted, leaves
   // 9 rows but the highest pick_n is still 10, so the next pick is 11.

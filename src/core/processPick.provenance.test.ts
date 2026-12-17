@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "@libsql/client";
-import { processPick, triggerAutoPickOnDemand, resumeAutoPickForCurrentSeat } from "./processPick";
+import { processPick, triggerAutoPickOnDemand } from "./processPick";
 import { batchInsertPicks } from "./db/sync/batch";
 import {
   createMemDb,
@@ -80,16 +80,6 @@ describe("pick provenance", () => {
     expect(rows.length).toBe(3);
     expect(rows[0].source).toBe("ondemand");
     expect(rows.slice(1).every((r) => r.source === "cascade")).toBe(true);
-  });
-
-  it("records a phase resume as resume", async () => {
-    const client = await seed();
-    await resumeAutoPickForCurrentSeat(client, DRAFT);
-    const rows = await sources(client);
-    expect(rows.length).toBe(3);
-    expect(rows[0].source).toBe("resume");
-    expect(rows.slice(1).every((r) => r.source === "cascade")).toBe(true);
-    expect(rows.map((r) => r.source)).toEqual(["resume", "cascade", "cascade"]);
   });
 
   it("stamps created_at on every pick it writes", async () => {

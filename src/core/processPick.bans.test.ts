@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "@libsql/client";
-import { processPick, triggerAutoPickOnDemand, resumeAutoPickForCurrentSeat } from "./processPick";
+import { processPick, triggerAutoPickOnDemand } from "./processPick";
 import {
   createMemDb,
   insertCard,
@@ -116,13 +116,5 @@ describe("auto-pick never takes a banned card", () => {
     await processPick(client, { draftId: DRAFT, seat: 1, cardId: 1, cardName: "Manual Card" });
 
     expect(await pickedCardIds(client)).toEqual([1]);
-  });
-
-  it("a resume skips a queued banned card", async () => {
-    const client = await seed({ seat1: bannedThenFallbackGroup });
-
-    await resumeAutoPickForCurrentSeat(client, DRAFT);
-
-    expect(await pickedCardIds(client)).toEqual([FALLBACK_ID]);
   });
 });
