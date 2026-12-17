@@ -123,7 +123,7 @@ export interface DraftMeta {
 }
 
 /**
- * Get live-draft metadata needed by pick processing and match routes.
+ * Get the draft metadata the live and ranked-available routes need.
  * Returns null if the draft doesn't exist.
  */
 export async function getDraftMeta(client: Client, draftId: string): Promise<DraftMeta | null> {

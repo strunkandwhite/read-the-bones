@@ -34,15 +34,13 @@ export function SeasonPodSection({ pod, onSeatClick }: SeasonPodSectionProps) {
               matches={pod.matches}
               numSeats={pod.numSeats}
               seatNames={pod.seatNames}
-              mySeat={null}
-              phase={pod.phase}
               standings={pod.standings}
               onSeatClick={onSeatClick}
               redactedSeats={pod.redactedSeats}
             />
           </div>
           <div data-testid="season-standings" className="sm:hidden">
-            <StandingsTable standings={pod.standings} seatNames={pod.seatNames} mySeat={null} />
+            <StandingsTable standings={pod.standings} seatNames={pod.seatNames} />
           </div>
         </>
       )}

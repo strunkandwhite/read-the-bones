@@ -14,7 +14,6 @@ import {
   makeRemoveFloat,
   makeReconcileLocalFloats,
 } from "./live/queueFloat";
-import { makeReportMatch, makeDeleteMatch, type MatchReportParams } from "./live/picking";
 import {
   resetDeckSaveState,
   getEnteringSharedView,
@@ -30,7 +29,7 @@ import {
   makeSeatPeek,
 } from "./live/deckSave";
 
-export type { DeckAction, MatchReportParams };
+export type { DeckAction };
 
 // ---------------------------------------------------------------------------
 // Types
@@ -69,10 +68,6 @@ export interface LiveStoreState {
   addFloat: (cardName: string) => Promise<void>;
   removeFloat: (cardName: string) => Promise<void>;
   reconcileLocalFloats: () => void;
-
-  // Match actions
-  reportMatch: (params: MatchReportParams) => Promise<string | null>;
-  deleteMatch: (opponentSeat: number) => Promise<string | null>;
 
   // Deck builder actions
   dispatchDeck: (action: DeckAction) => void;
@@ -152,10 +147,6 @@ export const useLiveStore = create<LiveStoreState>()(
       addFloat: makeAddFloat(boundSet, get, getLiveStoreRef),
       removeFloat: makeRemoveFloat(boundSet, get, getLiveStoreRef),
       reconcileLocalFloats: makeReconcileLocalFloats(boundSet, get),
-
-      // Match actions
-      reportMatch: makeReportMatch(get),
-      deleteMatch: makeDeleteMatch(get),
 
       // Deck builder actions
       dispatchDeck: makeDispatchDeck(boundSet, get, getLiveStoreRef),

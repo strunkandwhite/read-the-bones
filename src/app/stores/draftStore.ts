@@ -22,15 +22,6 @@ export interface MatchRecord {
   seat2Wins: number;
 }
 
-/**
- * An optimistic match change awaiting server confirmation. `fetchStandings`
- * replaces `standingsMatches` wholesale, and a response can predate the change
- * (stale CDN body, out-of-order concurrent fetch) — so the change is re-applied
- * to every response until one already reflects it.
- */
-export type PendingMatchMutation =
-  { kind: "report"; record: MatchRecord } | { kind: "delete"; seat1: number; seat2: number };
-
 export interface LiveDraftStatus {
   // Fields unique to liveDraftStatus (not present in BoardData)
   latestPickN: number;
@@ -124,13 +115,6 @@ interface DraftState {
   standings: StandingsRow[];
   standingsMatches: MatchRecord[];
   standingsLoading: boolean;
-  // Optimistic overlay for a match report or deletion awaiting confirmation.
-  // Standings responses can predate the change (CDN-cached body, out-of-order
-  // concurrent fetch); the change is kept applied to standingsMatches until a
-  // response actually reflects it. Set by liveStore's reportMatch/deleteMatch;
-  // cleared by fetchStandings on confirmation, by those actions on failure, and
-  // on draft switch.
-  pendingMatch: PendingMatchMutation | null;
 
   // Standings actions
   fetchStandings: () => Promise<void>;
@@ -251,59 +235,6 @@ export function _resetPollingState() {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-interface SeatPairing {
-  seat1: number;
-  seat2: number;
-}
-
-function isSamePairing(a: SeatPairing, b: SeatPairing): boolean {
-  return (
-    (a.seat1 === b.seat1 && a.seat2 === b.seat2) || (a.seat1 === b.seat2 && a.seat2 === b.seat1)
-  );
-}
-
-/** True when `matches` contains a record equal to `record` (either seat order). */
-function containsMatchRecord(matches: MatchRecord[], record: MatchRecord): boolean {
-  return matches.some(
-    (m) =>
-      isSamePairing(m, record) &&
-      (m.seat1 === record.seat1
-        ? m.seat1Wins === record.seat1Wins && m.seat2Wins === record.seat2Wins
-        : m.seat1Wins === record.seat2Wins && m.seat2Wins === record.seat1Wins)
-  );
-}
-
-/**
- * True when a fetched matches array already reflects the pending mutation —
- * the reported record is present, or the deleted pairing is absent.
- */
-function isPendingMatchApplied(matches: MatchRecord[], pending: PendingMatchMutation): boolean {
-  return pending.kind === "report"
-    ? containsMatchRecord(matches, pending.record)
-    : !matches.some((m) => isSamePairing(m, pending));
-}
-
-/**
- * Apply the optimistic pending mutation to a fetched matches array: a reported
- * record replaces an existing record for the same seat pairing (correction) or
- * is appended (new report); a deletion drops the pairing. Returns `matches`
- * unchanged when there is no pending mutation.
- */
-export function mergePendingMatch(
-  matches: MatchRecord[],
-  pending: PendingMatchMutation | null
-): MatchRecord[] {
-  if (!pending) return matches;
-  if (pending.kind === "delete") {
-    return matches.filter((m) => !isSamePairing(m, pending));
-  }
-  const index = matches.findIndex((m) => isSamePairing(m, pending.record));
-  if (index === -1) return [...matches, pending.record];
-  const merged = matches.slice();
-  merged[index] = pending.record;
-  return merged;
-}
 
 function getStoredSeat(draftId: string | null): number | null {
   if (!draftId) return null;
@@ -523,7 +454,6 @@ export const useDraftStore = create<DraftState>()(
     standings: [],
     standingsMatches: [],
     standingsLoading: false,
-    pendingMatch: null,
 
     // --- Data actions ---
 
@@ -551,6 +481,7 @@ export const useDraftStore = create<DraftState>()(
         const res = await fetch(`/api/drafts/${activeDraft}/standings`);
         if (res.ok) {
           const data = (await res.json()) as { standings?: unknown[]; matches?: unknown[] };
+          if (get().activeDraft !== activeDraft) return;
           if (Array.isArray(data.standings)) {
             set({
               standings: data.standings.map((row: unknown) => {
@@ -568,23 +499,15 @@ export const useDraftStore = create<DraftState>()(
             });
           }
           if (Array.isArray(data.matches)) {
-            const fetched = data.matches as MatchRecord[];
-            const pending = get().pendingMatch;
-            if (pending && isPendingMatchApplied(fetched, pending)) {
-              // Server data now reflects the optimistic change — drop the
-              // overlay and show server truth as-is.
-              set({ standingsMatches: fetched, pendingMatch: null });
-            } else {
-              // Keep the change visible even when this response predates it
-              // (stale CDN-cached body or out-of-order fetch).
-              set({ standingsMatches: mergePendingMatch(fetched, pending) });
-            }
+            set({ standingsMatches: data.matches as MatchRecord[] });
           }
         }
       } catch {
         /* ignore network errors */
       }
-      set({ standingsLoading: false });
+      // A response for a draft that is no longer on screen changes nothing,
+      // including the loading flag of the draft that is.
+      if (get().activeDraft === activeDraft) set({ standingsLoading: false });
     },
 
     getEffectivePoolAsOfDraft: () => {
@@ -789,7 +712,6 @@ useDraftStore.subscribe(
       standings: [],
       standingsMatches: [],
       standingsLoading: false,
-      pendingMatch: null,
     });
     if (activeDraft) useDraftStore.getState().startPolling();
   }

@@ -1,13 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import {
-  useDraftStore,
-  _resetPollingState,
-  POLL_INTERVAL_MS,
-  mergePendingMatch,
-  type BoardData,
-  type PendingMatchMutation,
-} from "./draftStore";
+import { useDraftStore, _resetPollingState, POLL_INTERVAL_MS, type BoardData } from "./draftStore";
 
 function resetStore() {
   useDraftStore.setState({
@@ -1080,6 +1073,66 @@ describe("draftStore — fetchStandings", () => {
     expect(useDraftStore.getState().standings).toEqual([]);
   });
 
+  it("ignores a response that arrives after the active draft changed", async () => {
+    const pending: Record<string, (v: Response) => void> = {};
+    vi.spyOn(globalThis, "fetch").mockImplementation((url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("/standings")) {
+        return new Promise<Response>((resolve) => {
+          pending[u.includes("draft-1") ? "draft-1" : "draft-2"] = resolve;
+        });
+      }
+      return Promise.resolve(new Response(JSON.stringify({ unchanged: true }), { status: 200 }));
+    });
+
+    useDraftStore.setState({ activeDraft: "draft-1" });
+    const staleFetch = useDraftStore.getState().fetchStandings();
+
+    useDraftStore.setState({ activeDraft: "draft-2" });
+    const currentFetch = useDraftStore.getState().fetchStandings();
+    expect(useDraftStore.getState().standingsLoading).toBe(true);
+
+    pending["draft-1"](
+      new Response(
+        JSON.stringify({
+          standings: [{ seat: 1, matchWins: 1, matchLosses: 0 }],
+          matches: [{ seat1: 1, seat2: 2, seat1Wins: 2, seat2Wins: 0 }],
+        }),
+        { status: 200 }
+      )
+    );
+    await staleFetch;
+
+    const afterStale = useDraftStore.getState();
+    expect(afterStale.standings).toEqual([]);
+    expect(afterStale.standingsMatches).toEqual([]);
+    expect(afterStale.standingsLoading).toBe(true);
+
+    pending["draft-2"](
+      new Response(JSON.stringify({ standings: [], matches: [] }), { status: 200 })
+    );
+    await currentFetch;
+    expect(useDraftStore.getState().standingsLoading).toBe(false);
+    useDraftStore.getState().stopPolling();
+  });
+
+  it("clears the loading flag when the active draft changes mid-fetch", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((url: string | URL | Request) =>
+      String(url).includes("/standings")
+        ? new Promise<Response>(() => {})
+        : Promise.resolve(new Response(JSON.stringify({ unchanged: true }), { status: 200 }))
+    );
+
+    useDraftStore.setState({ activeDraft: "draft-1" });
+    void useDraftStore.getState().fetchStandings();
+    expect(useDraftStore.getState().standingsLoading).toBe(true);
+
+    useDraftStore.setState({ activeDraft: "draft-2" });
+
+    expect(useDraftStore.getState().standingsLoading).toBe(false);
+    useDraftStore.getState().stopPolling();
+  });
+
   it("resets standings when activeDraft changes", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ unchanged: true }), { status: 200 })
@@ -1175,52 +1228,5 @@ describe("draftStore — draft switch clears board", () => {
     // draft-b's seat.
     expect(useDraftStore.getState().board).toBeNull();
     expect(useDraftStore.getState().liveDraftStatus).toBeNull();
-  });
-});
-
-describe("mergePendingMatch", () => {
-  const existing = [
-    { seat1: 1, seat2: 3, seat1Wins: 2, seat2Wins: 1 },
-    { seat1: 2, seat2: 3, seat1Wins: 0, seat2Wins: 2 },
-  ];
-
-  it("returns matches unchanged when there is no pending mutation", () => {
-    expect(mergePendingMatch(existing, null)).toEqual(existing);
-  });
-
-  it("appends a report for a pairing with no existing result", () => {
-    const pending: PendingMatchMutation = {
-      kind: "report",
-      record: { seat1: 3, seat2: 4, seat1Wins: 2, seat2Wins: 0 },
-    };
-
-    expect(mergePendingMatch(existing, pending)).toEqual([...existing, pending.record]);
-  });
-
-  it("replaces the existing result when a report corrects a pairing", () => {
-    const pending: PendingMatchMutation = {
-      kind: "report",
-      record: { seat1: 1, seat2: 3, seat1Wins: 0, seat2Wins: 2 },
-    };
-
-    expect(mergePendingMatch(existing, pending)).toEqual([pending.record, existing[1]]);
-  });
-
-  it("removes the pairing for a pending deletion", () => {
-    const pending: PendingMatchMutation = { kind: "delete", seat1: 1, seat2: 3 };
-
-    expect(mergePendingMatch(existing, pending)).toEqual([existing[1]]);
-  });
-
-  it("removes the pairing for a pending deletion regardless of seat order", () => {
-    const pending: PendingMatchMutation = { kind: "delete", seat1: 3, seat2: 1 };
-
-    expect(mergePendingMatch(existing, pending)).toEqual([existing[1]]);
-  });
-
-  it("leaves matches unchanged when a pending deletion's pairing is already gone", () => {
-    const pending: PendingMatchMutation = { kind: "delete", seat1: 5, seat2: 6 };
-
-    expect(mergePendingMatch(existing, pending)).toEqual(existing);
   });
 });

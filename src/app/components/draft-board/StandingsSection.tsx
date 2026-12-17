@@ -1,24 +1,14 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import type { BoardData, LiveDraftStatus } from "@/app/stores/draftStore";
 import { useDraftStore } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
 import { MatchMatrix } from "./MatchMatrix";
 import { StandingsTable } from "./StandingsTable";
 
 interface StandingsSectionProps {
   board: BoardData;
   status: LiveDraftStatus | null;
-  mySeat: number | null;
-  onMatchReported: () => void;
-}
-
-interface MatchReportData {
-  mySeat: number;
-  opponent: number;
-  wins: number;
-  losses: number;
 }
 
 function DraftProgress({ board, status }: { board: BoardData; status: LiveDraftStatus | null }) {
@@ -41,12 +31,7 @@ function DraftProgress({ board, status }: { board: BoardData; status: LiveDraftS
   );
 }
 
-export function StandingsSection({
-  board,
-  status,
-  mySeat,
-  onMatchReported,
-}: StandingsSectionProps) {
+export function StandingsSection({ board, status }: StandingsSectionProps) {
   const phase = board.phase;
   const isDrafting = phase === "drafting";
 
@@ -61,83 +46,25 @@ export function StandingsSection({
   }
 
   // Playing/complete: show standings
-  return (
-    <StandingsAndResults
-      board={board}
-      status={status}
-      mySeat={mySeat}
-      onMatchReported={onMatchReported}
-    />
-  );
+  return <StandingsAndResults board={board} status={status} />;
 }
 
 function StandingsAndResults({
   board,
   status,
-  mySeat,
-  onMatchReported,
 }: {
   board: BoardData;
   status: LiveDraftStatus | null;
-  mySeat: number | null;
-  onMatchReported: () => void;
 }) {
-  // Subscribe to draftStore standings — no direct fetch here
   const standings = useDraftStore((s) => s.standings);
   const standingsMatches = useDraftStore((s) => s.standingsMatches);
   const standingsLoading = useDraftStore((s) => s.standingsLoading);
   const fetchStandings = useDraftStore((s) => s.fetchStandings);
 
-  // reportMatch is the single store action that POSTs the result and refreshes standings
-  const reportMatch = useLiveStore((s) => s.reportMatch);
-  const deleteMatch = useLiveStore((s) => s.deleteMatch);
-
-  // Pending state shown immediately after reporting a match while the refetch
-  // is in flight — avoids stale OMW%/OGW% from an optimistic local recompute.
-  const [reportPending, setReportPending] = useState(false);
-
-  // Initial load — fetch once when the table mounts
+  // Fetches on mount, and again whenever a sync changes the number of recorded matches.
   useEffect(() => {
     void fetchStandings();
-  }, [fetchStandings]);
-
-  // Re-fetch when matchCount changes (a match was reported on any device)
-  useEffect(() => {
-    if (status) void fetchStandings();
-  }, [status?.matchCount, fetchStandings]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleMatchReported = useCallback(
-    (_data: MatchReportData) => {
-      // Show a pending state immediately; standings will refresh after the action completes.
-      setReportPending(true);
-      onMatchReported();
-    },
-    [onMatchReported]
-  );
-
-  const handleMatchReverted = useCallback(async () => {
-    await fetchStandings();
-  }, [fetchStandings]);
-
-  const handleReportMatch = useCallback(
-    async (params: { opponentSeat: number; wins: number; losses: number }) => {
-      const err = await reportMatch(params);
-      setReportPending(false);
-      return err;
-    },
-    [reportMatch]
-  );
-
-  const handleDeleteMatch = useCallback(
-    async (opponentSeat: number) => {
-      setReportPending(true);
-      const err = await deleteMatch(opponentSeat);
-      setReportPending(false);
-      if (!err) onMatchReported();
-      return err;
-    },
-    [deleteMatch, onMatchReported]
-  );
+  }, [fetchStandings, status?.matchCount]);
 
   if (standingsLoading && standings.length === 0) {
     return <div className="py-3 text-xs text-zinc-500">Loading standings...</div>;
@@ -147,14 +74,9 @@ function StandingsAndResults({
     <div className="py-3">
       <div className="flex flex-wrap items-start gap-6">
         <div className="min-w-[480px] flex-1 basis-[calc(50%-0.75rem)]">
-          <h3 className="mb-2 text-[13px] font-semibold text-zinc-200">
-            Standings
-            {reportPending && (
-              <span className="ml-2 text-xs font-normal text-zinc-500">Updating...</span>
-            )}
-          </h3>
+          <h3 className="mb-2 text-[13px] font-semibold text-zinc-200">Standings</h3>
           {standings.length > 0 ? (
-            <StandingsTable standings={standings} seatNames={board.seatNames} mySeat={mySeat} />
+            <StandingsTable standings={standings} seatNames={board.seatNames} />
           ) : (
             <p className="text-xs text-zinc-500">No match results yet.</p>
           )}
@@ -173,12 +95,6 @@ function StandingsAndResults({
             matches={standingsMatches}
             numSeats={board.numSeats}
             seatNames={board.seatNames}
-            mySeat={mySeat}
-            phase={board.phase}
-            onReportMatch={handleReportMatch}
-            onDeleteMatch={handleDeleteMatch}
-            onMatchReported={handleMatchReported}
-            onMatchReverted={handleMatchReverted}
           />
         </div>
       </div>

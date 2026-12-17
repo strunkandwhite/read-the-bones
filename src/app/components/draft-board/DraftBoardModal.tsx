@@ -162,12 +162,7 @@ export function DraftBoardModal({
                   title={phase === "drafting" ? "Draft Progress" : "Standings & Match Results"}
                   storageKey="draftBoardCollapsed:results"
                 >
-                  <StandingsSection
-                    board={board}
-                    status={liveDraftStatus}
-                    mySeat={mySeat}
-                    onMatchReported={() => useDraftStore.getState().refreshNow()}
-                  />
+                  <StandingsSection board={board} status={liveDraftStatus} />
                 </CollapsibleSection>
               </div>
             </>
