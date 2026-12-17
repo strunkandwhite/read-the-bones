@@ -102,6 +102,9 @@ goes.
   button appears there and overwrites the viewer's stored cards for that seat.
 - Changing seat while viewing a shared deck shows that seat's deck. Today the
   snapshot stays up under the new seat's name.
+- "Floated" reads "added" on screen, matching the "Add to Deck Builder" button.
+- "Add to Deck Builder" is not offered on a card the seat already picked, even if
+  copies remain. Today the added card is removed again at once.
 - "Saving" no longer appears; "Saved" still flashes after an edit, and only if
   the write succeeded.
 - Settings' "How it works" describes viewing a draft, not playing one.
