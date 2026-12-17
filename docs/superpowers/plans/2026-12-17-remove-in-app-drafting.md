@@ -182,14 +182,15 @@ interface DeckStoreState {
   removeFloat(cardName: string): void;
   enterSharedView(snapshot: DeckState): void;
   peekSeat(draftId: string, seat: number): void;
-  leavePeek(draftId: string | null, seat: number | null): void;
+  showOwnDeck(draftId: string | null, seat: number | null): void;   // closes a peek or a shared deck
   shareDeck(): Promise<string>;
 }
 export const useDeckStore;
 export function isDeckOnScreen(): boolean;
 
-// also deckStore.ts: pure, for syncDeck and useMyDeckCardNames
-export function computeMyDeckCardNames(picks: string[], floatedCards: string[]): string[]
+// also deckStore.ts: pure. Added cards still worth showing: each once, not among picks, not in taken.
+// Used by syncDeck, useMyDeckCardNames and DeckBuilderPanel; the seat's cards are [...picks, ...visibleFloats].
+export function visibleFloats(floatedCards: string[], picks: string[], taken: Set<string> | undefined): string[]
 
 // selectors.ts
 useCanEditDeck(): boolean      // deckView === "own" && a seat is selected
@@ -209,20 +210,19 @@ function loadOwnDeck() {
 }
 
 function syncDeck() {
-  // 1. own view && isDeckOnScreen() && !cardStore.isLoading: drop floats the seat has
-  //    picked or that are fully taken, and saveFloats if any were dropped. (While cards
-  //    load, cubeCopies may still be another draft's, so "fully taken" can be wrong.)
-  // 2. return if not shared view and !isDeckOnScreen()
-  // 3. wanted = shared ? the snapshot's cards : computeMyDeckCardNames(seatCardList ?? [], floatedCards)
+  // 1. return if not shared view and !isDeckOnScreen()
+  // 2. wanted = shared ? the snapshot's cards : [...picks, ...visibleFloats(floatedCards, picks, taken)], where
+  //    picks = seatCardList ?? [] and taken = isLoading ? undefined : takenCardNamesSet, because while
+  //    cards load, copy counts may still be another draft's
   //    return if isAwaitingCardDetails([...the deck's current cards, ...wanted])
-  // 4. apply MIGRATE_ROWS; then, unless shared, REBUILD with wanted
-  // Applies through deckReducer + one set() only if the result changed; never saves the deck.
+  // 3. apply MIGRATE_ROWS; then, unless shared, REBUILD with wanted
+  // Applies through deckReducer + one set() only if the result changed. Never writes to storage.
 }
 ```
 
 - `editDeck` applies the action and, only in `own` view, calls `saveDeck`; `saved` flashes for 2s only when it returns true. In `peek` and `shared` it changes the screen only.
-- `addFloat`/`removeFloat` do nothing unless `own` view with a seat selected; otherwise `set`, `saveFloats`, `syncDeck()`.
-- `enterSharedView`: `setActiveDraft`, `setSelectedSeat`, then one `set` of `shared`, the snapshot and no floats, then `syncDeck()`. `peekSeat`: `setViewTarget`, then the same with `peek` and an empty deck for that seat. `leavePeek`: `setViewTarget`, then `loadOwnDeck()` explicitly, since an unchanged selection fires no subscription. The selection subscription briefly loading the viewer's own deck first is harmless because loading never saves a deck. There is no "entering" flag.
+- `addFloat`/`removeFloat` do nothing unless `own` view with a seat selected; otherwise `set`, `saveFloats`, `syncDeck()`. Adding a card already in the list changes nothing.
+- `enterSharedView`: `setActiveDraft`, `setSelectedSeat`, then one `set` of `shared`, the snapshot and no floats, then `syncDeck()`. `peekSeat`: `setViewTarget`, then the same with `peek` and an empty deck for that seat. `showOwnDeck`: `setViewTarget`, then `loadOwnDeck()` explicitly, since an unchanged selection fires no subscription. The selection subscription briefly loading the viewer's own deck first is harmless because loading never writes. There is no "entering" flag.
 - Exactly four subscriptions: `activeDraft|selectedSeat` → `loadOwnDeck`; `seatCardList`, `scryfallDataMap`, and `isLoading` becoming false → `syncDeck`. (The board arriving always replaces `seatCardList` when a seat is selected.) No self-subscriptions, no debounce. List them in one comment above the subscriptions, which replaces `wiring.ts`. `deckStore` must import `cardStore` so `cardStore`'s subscriptions register first and `seatCardList` is already current when a seat change reaches `loadOwnDeck`.
 
 - [ ] **Step 1: Write `deckStorage.test.ts`** by porting `localDeck.test.ts`, plus: `saveDeck` and `saveFloats` return false when `setItem` throws.
@@ -238,13 +238,12 @@ it("ignores addFloat while viewing a shared deck, leaving stored cards alone")
 it("restores the viewer's deck and added cards after peeking at their own seat")
 it("shows the selected seat's own deck after changing seat in a shared view")
 it("does not report Saved, or throw, when storage is full")
-it("does not drop added cards using the previous draft's taken cards on a draft switch")
-it("keeps an added card until card data has loaded, then drops it if fully taken")
+it("never writes added cards to storage when they are picked or taken: they leave the screen, and return if the pick is undone")
+it("keeps showing an added card until card data has loaded, then hides it if fully taken")
+it("closing a shared deck shows the selected seat's own deck and lets cards be added again")
 it("splits the rows of an old shared snapshot once card details are known")
 it("shows a peeked seat's picks as soon as peekSeat returns, when its board and cards are loaded")
 ```
-
-In the two "ignores addFloat" tests, seed stored cards that are neither picked nor taken: a seat's superseded cards may rightly be dropped while passing through its own view.
 
 These existing tests change on purpose; every other ported assertion keeps its strength:
 
@@ -255,12 +254,13 @@ These existing tests change on purpose; every other ported assertion keeps its s
 | debounced, in-flight and "Saving" states | an edit is in storage when `editDeck` returns |
 | changing seat leaves the shared snapshot up | the new seat's own deck shows |
 | nothing syncs while the builder is closed | syncing does not depend on the builder |
+| `reconcileLocalFloats` removes picked and taken cards from storage | they are hidden on screen; storage changes only when the viewer adds or removes a card |
 
 **Naming rule:** "float" stays the word in code for a card the viewer has added but the seat has not drafted (the `localFloats:` key fixes it in storage); define it once, on `floatedCards`. On-screen text says "Add to Deck Builder" / "Remove from Deck Builder" and never "float": update the status icon title, the deck zone count ("N added") and tooltips.
 
 - [ ] **Step 3:** Run both; expect FAIL (modules missing). Implement both modules; expect PASS.
-- [ ] **Step 4:** Point all importers at `deckStore` and rename `dispatchDeck` uses to `editDeck`. `DeckBuilderPanel` is read-only when `deckView === "peek"` and loses its "Saving" state. `CardStatsModal` offers its button when `useCanEditDeck()`. `useSharedDeckLoader` passes just the snapshot. Delete `deckBuilderActive` everywhere: syncing is cheap, returns the same object when nothing changed, and never saves, so nothing needs to know whether the panel is open.
-- [ ] **Step 5:** In `selectors.ts`, put the status rules in one pure function used by both `useCardStatus` and `useCardStatuses`, which share one hook for their inputs. Delete the non-reactive twins (`getCardStatus`, `getMyDeckCardNames`) unless production code calls them; test through the pure function. `getIsDeckLoading` is: not shared, and (not `isDeckOnScreen()`, or the deck is empty while card details are awaited).
+- [ ] **Step 4:** Point all importers at `deckStore` and rename `dispatchDeck` uses to `editDeck`. `DeckBuilderPanel` is read-only when `deckView === "peek"` and loses its "Saving" state. `CardStatsModal` offers its button when `useCanEditDeck()`. `useSharedDeckLoader` also takes `deckBuilderModalOpen` and, when the builder closes in `shared` view, calls `showOwnDeck` with the current selection, as `useSeatPeek` does with the remembered one. `useSharedDeckLoader` passes just the snapshot. Delete `deckBuilderActive` everywhere: syncing is cheap, returns the same object when nothing changed, and never saves, so nothing needs to know whether the panel is open.
+- [ ] **Step 5:** In `selectors.ts`, put the status rules in one pure function used by both `useCardStatus` and `useCardStatuses`, which share one hook for their inputs. Delete the non-reactive twins (`getCardStatus`, `getMyDeckCardNames`) unless production code calls them; test through the pure function. The order becomes picked, taken, floated, none: stored added cards can now include picked and taken ones, and this shows what the old order showed after they were deleted. `getIsDeckLoading` is: not shared, and (not `isDeckOnScreen()`, or the deck is empty while card details are awaited).
 - [ ] **Step 6:** Remove `INIT_FROM_SNAPSHOT` from `DeckAction` and the reducer, and correct the `DeckState` doc comment in `core/types.ts`. `useModalManagement` then needs no wrapper around `setDeckBuilderModalOpen`.
 - [ ] **Step 7:** Update `deckLoadOrdering.test.ts` to the new API with every scenario kept and no assertion weakened. Delete `liveStore*`, `live/`, `wiring.ts` and its import.
 - [ ] **Step 8:** `grep -rnE "liveStore|LiveStore|localDeckMode|viewingSharedDeck|isPeekingSeat|deckReady|deckBuilderActive|DeckBuilderActive|floatedCardsSet|floatedCardsKey|stores/wiring" src e2e` returns nothing. `pnpm precommit`; commit.

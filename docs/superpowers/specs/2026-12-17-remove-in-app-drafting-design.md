@@ -71,7 +71,8 @@ Three rules replace the old ordering machinery:
    added cards together, from localStorage. There is no loading flag, request to
    supersede, or window where one seat's cards sit under another's name.
 2. **Only the user's own edits are saved, immediately.** Adding newly synced
-   picks or splitting rows changes what is on screen and is never written. So no
+   picks, splitting rows, or an added card being picked or fully taken changes what
+   is on screen and is never written. So no
    dirty flag, debounce, in-flight save, or "ignore the first rebuild".
 3. **The deck's own `draftId`/`seat` decides where it is saved**, never the
    current selection.
@@ -101,7 +102,10 @@ goes.
 - Adding a card is no longer offered while a shared deck is on screen. Today the
   button appears there and overwrites the viewer's stored cards for that seat.
 - Changing seat while viewing a shared deck shows that seat's deck. Today the
-  snapshot stays up under the new seat's name.
+  snapshot stays up under the new seat's name. Closing the shared deck also returns
+  to the own deck; today the snapshot stays until the draft changes.
+- An added card that is picked or fully taken is hidden, not deleted, so it comes
+  back if the sheet is corrected.
 - "Floated" reads "added" on screen, matching the "Add to Deck Builder" button.
 - "Add to Deck Builder" is not offered on a card the seat already picked, even if
   copies remain. Today the added card is removed again at once.
