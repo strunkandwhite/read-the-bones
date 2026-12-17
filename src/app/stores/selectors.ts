@@ -34,30 +34,53 @@ export function useCanEditDeck(): boolean {
   return isOwnDeck && hasSeat;
 }
 
+/** The selected seat's added cards that are shown: neither picked nor fully taken. */
+export function useVisibleFloats(): string[] {
+  const floatedCards = useDeckStore((s) => s.floatedCards);
+  const seatCardList = useCardStore((s) => s.seatCardList);
+  const takenCardNames = useCardStore((s) => s.takenCardNamesSet);
+  const isLoading = useCardStore((s) => s.isLoading);
+  return useMemo(
+    () => visibleFloats({ floatedCards, picks: seatCardList ?? [], takenCardNames, isLoading }),
+    [floatedCards, seatCardList, takenCardNames, isLoading]
+  );
+}
+
+/** The selected seat's cards: its picks and the added cards shown beside them. */
+export function useMyDeckCardNames(): Set<string> {
+  const seatCardList = useCardStore((s) => s.seatCardList);
+  const shownFloats = useVisibleFloats();
+  return useMemo(
+    () => new Set([...(seatCardList ?? []), ...shownFloats]),
+    [seatCardList, shownFloats]
+  );
+}
+
 interface CardStatusInputs {
   seatCardNames: Set<string> | undefined;
   takenCardNamesSet: Set<string> | undefined;
-  floatedCards: Set<string>;
+  /** The added cards on screen, from visibleFloats. */
+  shownFloats: Set<string>;
 }
 
 /**
- * The selected seat's relation to a card. A pick or a fully taken card wins
- * over an added card, which stays in storage but is not shown.
+ * The selected seat's relation to a card. An added card counts as added
+ * exactly while the deck shows it, so it is checked before copy counts.
  */
 export function cardStatusOf(cardName: string, inputs: CardStatusInputs): CardStatus {
   if (inputs.seatCardNames?.has(cardName)) return "picked";
+  if (inputs.shownFloats.has(cardName)) return "floated";
   if (inputs.takenCardNamesSet?.has(cardName)) return "taken";
-  if (inputs.floatedCards.has(cardName)) return "floated";
   return "none";
 }
 
 function useCardStatusInputs(): CardStatusInputs {
   const seatCardNames = useCardStore((s) => s.seatCardNames);
   const takenCardNamesSet = useCardStore((s) => s.takenCardNamesSet);
-  const floatedCardList = useDeckStore((s) => s.floatedCards);
+  const shownFloatList = useVisibleFloats();
   return useMemo(
-    () => ({ seatCardNames, takenCardNamesSet, floatedCards: new Set(floatedCardList) }),
-    [seatCardNames, takenCardNamesSet, floatedCardList]
+    () => ({ seatCardNames, takenCardNamesSet, shownFloats: new Set(shownFloatList) }),
+    [seatCardNames, takenCardNamesSet, shownFloatList]
   );
 }
 
@@ -83,28 +106,4 @@ export function useCardStatus(cardName: string | null): CardStatus {
 export function getImageUrl(cardName: string | null): string | undefined {
   if (!cardName) return undefined;
   return useCardStore.getState().scryfallDataMap.get(cardName)?.imageUri;
-}
-
-/** The selected seat's added cards that are shown: neither picked nor fully taken. */
-export function useVisibleFloats(): string[] {
-  const floatedCards = useDeckStore((s) => s.floatedCards);
-  const seatCardList = useCardStore((s) => s.seatCardList);
-  const takenCardNamesSet = useCardStore((s) => s.takenCardNamesSet);
-  const isLoading = useCardStore((s) => s.isLoading);
-  return useMemo(
-    // While cards load, copy counts may still be another draft's.
-    () =>
-      visibleFloats(floatedCards, seatCardList ?? [], isLoading ? undefined : takenCardNamesSet),
-    [floatedCards, seatCardList, takenCardNamesSet, isLoading]
-  );
-}
-
-/** The selected seat's cards: its picks and the added cards shown beside them. */
-export function useMyDeckCardNames(): Set<string> {
-  const seatCardList = useCardStore((s) => s.seatCardList);
-  const shownFloats = useVisibleFloats();
-  return useMemo(
-    () => new Set([...(seatCardList ?? []), ...shownFloats]),
-    [seatCardList, shownFloats]
-  );
 }

@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { cardStatusOf, getImageUrl, useCanEditDeck, useCardStatus } from "./selectors";
-import { useDraftStore } from "./draftStore";
+import {
+  cardStatusOf,
+  getImageUrl,
+  useCanEditDeck,
+  useCardStatus,
+  useMyDeckCardNames,
+  useVisibleFloats,
+} from "./selectors";
+import { useDraftStore, type BoardData } from "./draftStore";
 import { useCardStore } from "./cardStore";
 import { useDeckStore } from "./deckStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
@@ -32,7 +39,7 @@ describe("cardStatusOf", () => {
   const none = {
     seatCardNames: undefined,
     takenCardNamesSet: undefined,
-    floatedCards: new Set<string>(),
+    shownFloats: new Set<string>(),
   };
 
   it("returns 'picked' when the seat picked the card", () => {
@@ -51,7 +58,7 @@ describe("cardStatusOf", () => {
   });
 
   it("returns 'floated' for a card the viewer added", () => {
-    expect(cardStatusOf("Dark Ritual", { ...none, floatedCards: new Set(["Dark Ritual"]) })).toBe(
+    expect(cardStatusOf("Dark Ritual", { ...none, shownFloats: new Set(["Dark Ritual"]) })).toBe(
       "floated"
     );
   });
@@ -60,18 +67,18 @@ describe("cardStatusOf", () => {
     const inputs = {
       ...none,
       seatCardNames: new Set(["Dark Ritual"]),
-      floatedCards: new Set(["Dark Ritual"]),
+      shownFloats: new Set(["Dark Ritual"]),
     };
     expect(cardStatusOf("Dark Ritual", inputs)).toBe("picked");
   });
 
-  it("'taken' takes priority over 'floated': an added card fully taken is taken", () => {
+  it("a shown added card is 'floated' even where copy counts say taken, as while cards load", () => {
     const inputs = {
       ...none,
       takenCardNamesSet: new Set(["Dark Ritual"]),
-      floatedCards: new Set(["Dark Ritual"]),
+      shownFloats: new Set(["Dark Ritual"]),
     };
-    expect(cardStatusOf("Dark Ritual", inputs)).toBe("taken");
+    expect(cardStatusOf("Dark Ritual", inputs)).toBe("floated");
   });
 
   it("returns 'taken' when every copy is taken but not by the seat", () => {
@@ -93,6 +100,84 @@ describe("store-backed selectors", () => {
   beforeEach(() => {
     localStorage.clear();
     resetStores();
+  });
+
+  /** The selected draft's board arrives with these [seat, card] picks. */
+  function showBoard(picks: [number, string][]) {
+    const board: BoardData = {
+      picks: picks.map(([seat, cardName], i) => ({
+        pickN: i + 1,
+        seat,
+        cardName,
+        oracleId: cardName,
+        colorIdentity: [],
+        manaCost: "",
+      })),
+      numSeats: 4,
+      picksPerPlayer: 10,
+      doublePickAfterRound: null,
+      phase: "playing",
+      seatNames: {},
+      bannedCards: [],
+      redactedSeats: [],
+    };
+    useDraftStore.setState({ board });
+  }
+  const deckCards = () => Object.values(useDeckStore.getState().deckState.zones.deck).flat().sort();
+
+  it("an added card stays 'floated' while card data loads, and turns 'taken' once it shows every copy taken", () => {
+    useDraftStore.setState({ activeDraft: "d1", selectedSeat: 3 });
+    useCardStore.setState({ isLoading: false });
+    showBoard([]);
+    act(() => useDeckStore.getState().addFloat("Ponder"));
+    const { result } = renderHook(() => ({
+      status: useCardStatus("Ponder"),
+      canEdit: useCanEditDeck(),
+      deckCards: useMyDeckCardNames(),
+    }));
+    expect(result.current.status).toBe("floated");
+
+    // A new board takes a copy while this draft's copy counts are still loading,
+    // so the stale counts call it fully taken.
+    act(() => {
+      useCardStore.setState({ isLoading: true });
+      showBoard([[2, "Ponder"]]);
+    });
+    expect(useCardStore.getState().takenCardNamesSet?.has("Ponder")).toBe(true);
+    expect(result.current.status).toBe("floated");
+    expect(result.current.canEdit).toBe(true); // so the card modal offers Remove
+    expect([...result.current.deckCards]).toEqual(["Ponder"]);
+    expect(deckCards()).toEqual(["Ponder"]);
+
+    // Loading ends and every copy really is taken.
+    act(() => useCardStore.setState({ isLoading: false }));
+    expect(result.current.status).toBe("taken");
+    expect([...result.current.deckCards]).toEqual([]);
+    expect(deckCards()).toEqual([]);
+  });
+
+  it("useMyDeckCardNames lists picks and shown added cards, leaving out picked and taken ones", () => {
+    useDraftStore.setState({ activeDraft: "d1", selectedSeat: 3 });
+    useCardStore.setState({ isLoading: false });
+    showBoard([
+      [3, "Bolt"],
+      [1, "Ponder"],
+    ]);
+    act(() => {
+      for (const card of ["Bolt", "Land Tax", "Ponder"]) useDeckStore.getState().addFloat(card);
+    });
+    const { result } = renderHook(() => ({
+      shownFloats: useVisibleFloats(),
+      deckCards: useMyDeckCardNames(),
+    }));
+
+    expect(result.current.shownFloats).toEqual(["Land Tax"]);
+    expect([...result.current.deckCards].sort()).toEqual(["Bolt", "Land Tax"]);
+
+    // While card data loads, a card the stale counts call taken is still listed.
+    act(() => useCardStore.setState({ isLoading: true }));
+    expect(result.current.shownFloats).toEqual(["Land Tax", "Ponder"]);
+    expect([...result.current.deckCards].sort()).toEqual(["Bolt", "Land Tax", "Ponder"]);
   });
 
   it("useCardStatus follows a card being added and then picked", () => {

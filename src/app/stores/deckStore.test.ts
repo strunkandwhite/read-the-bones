@@ -138,28 +138,40 @@ afterEach(() => {
 // visibleFloats
 // ---------------------------------------------------------------------------
 describe("visibleFloats", () => {
+  const shown = (
+    floatedCards: string[],
+    picks: string[],
+    takenCardNames: Set<string> | undefined,
+    isLoading = false
+  ) => visibleFloats({ floatedCards, picks, takenCardNames, isLoading });
+
   it("keeps added cards in order", () => {
-    expect(visibleFloats(["Land Tax", "Sylvan Library"], ["Sol Ring"], new Set())).toEqual([
+    expect(shown(["Land Tax", "Sylvan Library"], ["Sol Ring"], new Set())).toEqual([
       "Land Tax",
       "Sylvan Library",
     ]);
   });
 
-  it("drops a card the seat already picked", () => {
-    expect(visibleFloats(["Sylvan Library", "Land Tax"], ["Sylvan Library"], undefined)).toEqual([
+  it("drops a card the seat already picked, even while cards load", () => {
+    expect(shown(["Sylvan Library", "Land Tax"], ["Sylvan Library"], undefined)).toEqual([
+      "Land Tax",
+    ]);
+    expect(shown(["Sylvan Library", "Land Tax"], ["Sylvan Library"], undefined, true)).toEqual([
       "Land Tax",
     ]);
   });
 
   it("lists a duplicated card once", () => {
-    expect(visibleFloats(["Land Tax", "Land Tax"], [], undefined)).toEqual(["Land Tax"]);
+    expect(shown(["Land Tax", "Land Tax"], [], undefined)).toEqual(["Land Tax"]);
   });
 
   it("drops a fully taken card, and keeps it while taken cards are unknown", () => {
-    expect(visibleFloats(["Land Tax", "Doom Blade"], [], new Set(["Land Tax"]))).toEqual([
-      "Doom Blade",
-    ]);
-    expect(visibleFloats(["Land Tax", "Doom Blade"], [], undefined)).toEqual([
+    expect(shown(["Land Tax", "Doom Blade"], [], new Set(["Land Tax"]))).toEqual(["Doom Blade"]);
+    expect(shown(["Land Tax", "Doom Blade"], [], undefined)).toEqual(["Land Tax", "Doom Blade"]);
+  });
+
+  it("keeps a card that looks fully taken while card data loads", () => {
+    expect(shown(["Land Tax", "Doom Blade"], [], new Set(["Land Tax"]), true)).toEqual([
       "Land Tax",
       "Doom Blade",
     ]);
@@ -398,6 +410,42 @@ describe("deckStore — edits", () => {
 
     expect(() => useDeckStore.getState().addFloat("Doom Blade")).not.toThrow();
     expect(useDeckStore.getState().floatedCards).toEqual(["Doom Blade"]);
+  });
+
+  it("drops Saved when a later write fails", async () => {
+    setIslands(1);
+    expect(useDeckStore.getState().deckSaveStatus).toBe("saved");
+
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    setIslands(2);
+
+    expect(useDeckStore.getState().deckSaveStatus).toBe("idle");
+    expect(storedDeck("sheet-1", 3).basicLands.Island).toBe(1);
+  });
+
+  it("a peek does not show Saved from the viewer's last edit", async () => {
+    setIslands(1);
+    expect(useDeckStore.getState().deckSaveStatus).toBe("saved");
+
+    useDeckStore.getState().peekSeat("sheet-1", 3);
+    expect(useDeckStore.getState().deckSaveStatus).toBe("idle");
+    // The timer from the earlier save must not touch a later one.
+    useDeckStore.getState().showOwnDeck("sheet-1", 3);
+    setIslands(2);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(useDeckStore.getState().deckSaveStatus).toBe("saved");
+  });
+
+  it("addFloat does nothing with a seat but no draft", () => {
+    select(null, 3);
+
+    useDeckStore.getState().addFloat("Doom Blade");
+
+    expect(useDeckStore.getState().floatedCards).toEqual([]);
+    expect(stored("localFloats::0")).toBeNull();
+    expect(localStorage.length).toBe(0);
   });
 });
 
@@ -669,6 +717,22 @@ describe("deckStore — added cards", () => {
     expect(useDeckStore.getState().floatedCards).toEqual(["Sylvan Library", "Land Tax"]);
   });
 
+  it("hides an added card another seat takes, while the viewed seat's picks stay the same", () => {
+    showBoard([[3, "Bolt"]]);
+    useDeckStore.getState().addFloat("Land Tax");
+    expect(allCards()).toEqual(["Bolt", "Land Tax"]);
+    const seat3Picks = useCardStore.getState().seatCardList;
+
+    showBoard([
+      [3, "Bolt"],
+      [1, "Land Tax"],
+    ]);
+
+    expect(useCardStore.getState().seatCardList).toEqual(seat3Picks);
+    expect(allCards()).toEqual(["Bolt"]);
+    expect(storedFloats("sheet-1", 3)).toEqual(["Land Tax"]);
+  });
+
   it("keeps showing an added card until card data has loaded, then hides it if fully taken", () => {
     knowCards([PONDER]);
     useDeckStore.getState().addFloat("Ponder");
@@ -708,14 +772,19 @@ describe("deckStore — shared view", () => {
   });
 
   it("does not overwrite the viewer's own deck when the snapshot is of the seat already selected", async () => {
+    // Remembered as the app remembers it, so entering the view keeps seat 3 selected.
+    localStorage.setItem("selectedSeats", JSON.stringify({ "sheet-1": 3 }));
     select("sheet-1", 3);
     await settle();
     showBoard([]);
     setIslands(4);
+    expect(useDeckStore.getState().deckSaveStatus).toBe("saved");
     const seat3Before = stored("localDeckState:sheet-1:3");
 
     useDeckStore.getState().enterSharedView(snapshot("sheet-1", 3, { "mv-0-1": ["Shared Card"] }));
+    expect(useDraftStore.getState().selectedSeat).toBe(3);
     expect(useDeckStore.getState().deckView).toBe("shared");
+    expect(useDeckStore.getState().deckSaveStatus).toBe("idle");
     expect(allCards()).toEqual(["Shared Card"]);
 
     setIslands(9);
@@ -853,6 +922,24 @@ describe("deckStore — peekSeat", () => {
     expect(deck().basicLands.Island).toBe(7);
     expect(stored("localDeckState:sheet-1:3")).toBeNull();
     expect(useDeckStore.getState().deckSaveStatus).toBe("idle");
+  });
+
+  it("showOwnDeck loads the own deck once, whether or not the selection changes", async () => {
+    select("sheet-1", 3);
+    await settle();
+    const deckReads = (spy: MockInstance<Storage["getItem"]>) =>
+      spy.mock.calls.filter(([key]) => key.startsWith("localDeckState:")).length;
+
+    useDeckStore.getState().peekSeat("sheet-2", 5);
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
+    useDeckStore.getState().showOwnDeck("sheet-1", 3);
+    expect(deckReads(getItemSpy)).toBe(1);
+
+    useDeckStore.getState().peekSeat("sheet-1", 3);
+    getItemSpy.mockClear();
+    useDeckStore.getState().showOwnDeck("sheet-1", 3);
+    expect(deckReads(getItemSpy)).toBe(1);
+    expect(useDeckStore.getState().deckView).toBe("own");
   });
 
   it("restores the viewer's deck and added cards after peeking at their own seat", async () => {

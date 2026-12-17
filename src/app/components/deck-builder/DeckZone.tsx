@@ -145,7 +145,7 @@ export function DeckZone({
       }
     }
 
-    // Group by name, mark last N as speculative
+    // Group by name, mark the last N as added
     const indices = new Set<string>();
     const nameGroups = new Map<string, Array<{ key: string; idx: number }>>();
     for (const inst of allInstances) {

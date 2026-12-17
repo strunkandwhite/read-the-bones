@@ -39,12 +39,31 @@ interface DeckStoreState {
 const SAVED_STATUS_MS = 2000;
 let savedStatusTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Added cards still worth showing: each once, not among the picks, and not fully taken. */
-export function visibleFloats(
-  floatedCards: string[],
-  picks: string[],
-  taken: Set<string> | undefined
-): string[] {
+/** Stops a running "Saved" from clearing a status set after it. */
+function stopSavedTimer(): void {
+  if (savedStatusTimer) clearTimeout(savedStatusTimer);
+  savedStatusTimer = null;
+}
+
+interface VisibleFloatsInputs {
+  floatedCards: string[];
+  picks: string[];
+  takenCardNames: Set<string> | undefined;
+  /** True while card data loads, when copy counts may still be another draft's. */
+  isLoading: boolean;
+}
+
+/**
+ * Added cards still worth showing: each once, not among the picks, and not
+ * fully taken. While card data loads, taken cards are treated as unknown.
+ */
+export function visibleFloats({
+  floatedCards,
+  picks,
+  takenCardNames,
+  isLoading,
+}: VisibleFloatsInputs): string[] {
+  const taken = isLoading ? undefined : takenCardNames;
   const hidden = new Set(picks);
   const visible: string[] = [];
   for (const name of floatedCards) {
@@ -73,10 +92,14 @@ export const useDeckStore = create<DeckStoreState>()((set, get) => ({
     const next = deckReducer(deckState, action);
     if (next === deckState) return;
     set({ deckState: next });
-    if (deckView !== "own" || !saveDeck(next)) return;
+    if (deckView !== "own") return;
 
+    stopSavedTimer();
+    if (!saveDeck(next)) {
+      set({ deckSaveStatus: "idle" });
+      return;
+    }
     set({ deckSaveStatus: "saved" });
-    if (savedStatusTimer) clearTimeout(savedStatusTimer);
     savedStatusTimer = setTimeout(() => set({ deckSaveStatus: "idle" }), SAVED_STATUS_MS);
   },
 
@@ -92,20 +115,29 @@ export const useDeckStore = create<DeckStoreState>()((set, get) => ({
     const { setActiveDraft, setSelectedSeat } = useDraftStore.getState();
     setActiveDraft(snapshot.draftId);
     setSelectedSeat(snapshot.seat);
-    set({ deckView: "shared", deckState: snapshot, floatedCards: [] });
+    stopSavedTimer();
+    set({ deckView: "shared", deckState: snapshot, floatedCards: [], deckSaveStatus: "idle" });
     syncDeck();
   },
 
   peekSeat: (draftId, seat) => {
     useDraftStore.getState().setViewTarget(draftId, seat);
-    set({ deckView: "peek", deckState: createEmptyDeckState(draftId, seat), floatedCards: [] });
+    stopSavedTimer();
+    set({
+      deckView: "peek",
+      deckState: createEmptyDeckState(draftId, seat),
+      floatedCards: [],
+      deckSaveStatus: "idle",
+    });
     syncDeck();
   },
 
   showOwnDeck: (draftId, seat) => {
-    useDraftStore.getState().setViewTarget(draftId, seat);
-    // Selecting the pair already on screen fires no subscription.
-    loadOwnDeck();
+    const { activeDraft, selectedSeat, setViewTarget } = useDraftStore.getState();
+    // A new selection loads the own deck through the selection subscription;
+    // selecting the pair already on screen fires none.
+    if (activeDraft === draftId && selectedSeat === seat) loadOwnDeck();
+    else setViewTarget(draftId, seat);
   },
 
   shareDeck: async () => {
@@ -132,7 +164,8 @@ export function isDeckOnScreen(): boolean {
 
 function changeFloats(change: (floats: string[]) => string[]): void {
   const { deckView, floatedCards, deckState } = useDeckStore.getState();
-  if (deckView !== "own" || useDraftStore.getState().selectedSeat === null) return;
+  // The own deck has a draft only while a draft and seat are selected.
+  if (deckView !== "own" || !deckState.draftId) return;
   const next = change(floatedCards);
   if (next === floatedCards) return;
   useDeckStore.setState({ floatedCards: next });
@@ -144,6 +177,7 @@ function changeFloats(change: (floats: string[]) => string[]): void {
 /** Replaces the deck and added cards with the selected seat's own, from this browser. */
 function loadOwnDeck(): void {
   const { activeDraft, selectedSeat } = useDraftStore.getState();
+  stopSavedTimer();
   if (!activeDraft || selectedSeat === null) {
     useDeckStore.setState({
       deckView: "own",
@@ -175,12 +209,15 @@ function syncDeck(): void {
 
   const { seatCardList, takenCardNamesSet, isLoading, scryfallDataMap } = useCardStore.getState();
   const picks = seatCardList ?? [];
-  // While cards load, copy counts may still be another draft's.
-  const taken = isLoading ? undefined : takenCardNamesSet;
-  const currentCards = cardsIn(deckState);
-  const wanted = isShared ? currentCards : [...picks, ...visibleFloats(floatedCards, picks, taken)];
+  // A snapshot only ever shows its own cards, so it wants nothing added.
+  const wanted = isShared
+    ? []
+    : [
+        ...picks,
+        ...visibleFloats({ floatedCards, picks, takenCardNames: takenCardNamesSet, isLoading }),
+      ];
   // A card filed before its details arrive lands under 0-1 mana and stays there.
-  if (isAwaitingCardDetails([...currentCards, ...wanted])) return;
+  if (isAwaitingCardDetails([...cardsIn(deckState), ...wanted])) return;
 
   let next = deckReducer(deckState, { type: "MIGRATE_ROWS", scryfallData: scryfallDataMap });
   if (!isShared) {
@@ -197,7 +234,10 @@ function syncDeck(): void {
 // subscriptions run first and seatCardList is current when these do.
 //   1. activeDraft or selectedSeat → loadOwnDeck (the subscription that keeps
 //      the deck and added cards with the seat on screen)
-//   2. seatCardList → syncDeck (picks changed; also fires when a board arrives)
+//   2. seatCardList → syncDeck. cardStore builds a new list on every
+//      recompute, so this fires whenever the board, picks or taken cards change,
+//      including another seat taking an added card while this seat's picks stay
+//      the same.
 //   3. scryfallDataMap → syncDeck (card details arrived to file cards by)
 //   4. isLoading becoming false → syncDeck (picks waiting for card details can
 //      be filed, and copy counts are now this draft's, so taken added cards hide)
