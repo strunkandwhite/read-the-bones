@@ -20,10 +20,10 @@ import { BASIC_LAND_IMAGES } from "./basicLandImages";
 import type { BasicLandCounts } from "@/core/types";
 import { formatDecklistText } from "@/core/deckBuilder";
 import { useSlowRenderTracking } from "../../hooks/useSlowRenderTracking";
-import { useLiveStore } from "../../stores/liveStore";
+import { useDeckStore } from "../../stores/deckStore";
 import { useDraftStore } from "../../stores/draftStore";
 import { useCardStore } from "../../stores/cardStore";
-import { useIsDeckLoading } from "../../stores/selectors";
+import { useIsDeckLoading, useVisibleFloats } from "../../stores/selectors";
 
 interface DeckBuilderPanelProps {
   draftName: string;
@@ -43,12 +43,13 @@ function parseDragId(id: string) {
 export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) {
   useSlowRenderTracking("deck_builder");
 
-  // Live store
-  const state = useLiveStore((s) => s.deckState);
-  const dispatch = useLiveStore((s) => s.dispatchDeck);
-  const floatedCards = useLiveStore((s) => s.floatedCards);
-  const removeFloat = useLiveStore((s) => s.removeFloat);
-  const saveStatus = useLiveStore((s) => s.deckSaveStatus);
+  // Deck store
+  const state = useDeckStore((s) => s.deckState);
+  const editDeck = useDeckStore((s) => s.editDeck);
+  const removeFloat = useDeckStore((s) => s.removeFloat);
+  const saveStatus = useDeckStore((s) => s.deckSaveStatus);
+  const isReadOnly = useDeckStore((s) => s.deckView === "peek");
+  const floatedCards = useVisibleFloats();
   // Draft store
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
   const seatNames = useDraftStore((s) => s.board?.seatNames);
@@ -58,8 +59,6 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
 
   const viewedSeat = selectedSeat ?? state.seat;
   const isDeckLoading = useIsDeckLoading();
-  const isReadOnly = useLiveStore((s) => s.isPeekingSeat);
-  const effectiveFloatedCards = isReadOnly ? [] : floatedCards;
 
   const [showBasicLands, setShowBasicLands] = useState(false);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
@@ -97,7 +96,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
         if (isCardTarget) {
           const targetIndex = parseInt(toParts[2], 10);
           if (fromIndex !== -1 && targetIndex !== -1 && fromIndex !== targetIndex) {
-            dispatch({
+            editDeck({
               type: "REORDER_CARD",
               zone: from.zone,
               column: from.column,
@@ -116,7 +115,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
         if (targetIndex >= 0) toIndex = targetIndex;
       }
 
-      dispatch({
+      editDeck({
         type: "MOVE_CARD",
         cardName: from.cardName,
         fromZone: from.zone,
@@ -129,10 +128,10 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
         track("deck_card_add", { zone: toZone, source: "drag" });
       }
     },
-    [state, dispatch]
+    [state, editDeck]
   );
 
-  const shareDeck = useLiveStore((s) => s.shareDeck);
+  const shareDeck = useDeckStore((s) => s.shareDeck);
   const [shareStatus, setShareStatus] = useState<"idle" | "sharing" | "shared">("idle");
 
   const handleShareDeck = useCallback(async () => {
@@ -155,9 +154,9 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
 
   const handleSetBasics = useCallback(
     (basics: BasicLandCounts) => {
-      dispatch({ type: "SET_BASICS", basics, scryfallData });
+      editDeck({ type: "SET_BASICS", basics, scryfallData });
     },
-    [dispatch, scryfallData]
+    [editDeck, scryfallData]
   );
 
   const [exportStatus, setExportStatus] = useState<"idle" | "copied">("idle");
@@ -181,8 +180,8 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
     if (cardCount > 0) {
       track("deck_cleared", { card_count: cardCount });
     }
-    dispatch({ type: "CLEAR_DECK", scryfallData });
-  }, [dispatch, scryfallData, state.zones]);
+    editDeck({ type: "CLEAR_DECK", scryfallData });
+  }, [editDeck, scryfallData, state.zones]);
 
   const handleRemoveFloat = useCallback(
     (cardName: string) => {
@@ -288,7 +287,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
                 columns={state.zones.sideboard}
                 scryfallData={scryfallData}
                 cardStats={cardStats}
-                floatedCards={effectiveFloatedCards}
+                floatedCards={floatedCards}
                 onRemoveFloat={handleRemoveFloat}
                 readOnly={isReadOnly}
               />
@@ -298,7 +297,7 @@ export function DeckBuilderPanel({ draftName, onClose }: DeckBuilderPanelProps) 
                 columns={state.zones.deck}
                 scryfallData={scryfallData}
                 cardStats={cardStats}
-                floatedCards={effectiveFloatedCards}
+                floatedCards={floatedCards}
                 onRemoveFloat={handleRemoveFloat}
                 readOnly={isReadOnly}
               />

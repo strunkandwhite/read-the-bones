@@ -36,11 +36,7 @@ const SeasonModal = dynamic(() => import("./season/SeasonModal").then((m) => m.S
 import { useHydration } from "../stores/hydration";
 import { useDraftStore } from "../stores/draftStore";
 import { useCardStore } from "../stores/cardStore";
-import { useLiveStore } from "../stores/liveStore";
 import { useMyDeckCardNames } from "../stores/selectors";
-// Explicit cross-store wiring — ensures initialization order is documented.
-// All stores are initialized by this import chain.
-import "../stores/wiring";
 
 export interface PageClientProps {
   initialCardData: CardStatsResponse;
@@ -82,11 +78,9 @@ export function PageClient({
   const selectedDrafts = useDraftStore((s) => s.selectedDrafts);
   const isLoading = useCardStore((s) => s.isLoading);
   const selectCard = useCardStore((s) => s.selectCard);
-  const setDeckBuilderActive = useLiveStore((s) => s.setDeckBuilderActive);
   const boardPhase = useDraftStore((s) => s.board?.phase);
 
   const myDeckCardNames = useMyDeckCardNames();
-  const deckBuilderActive = useLiveStore((s) => s.deckBuilderActive);
 
   const { seasonDate, openSeason, changeSeason, closeSeason } = useSeasonView();
 
@@ -101,10 +95,7 @@ export function PageClient({
   // separate locks would restore the page's overflow out of order.
   useScrollLock(deckBuilderModalOpen || seasonDate !== null);
 
-  const openDeckBuilder = () => {
-    setDeckBuilderActive(true);
-    setDeckBuilderModalOpen(true);
-  };
+  const openDeckBuilder = () => setDeckBuilderModalOpen(true);
   const viewSeasonSeat = useSeatPeek({ deckBuilderModalOpen, openDeckBuilder });
 
   const linkedSeason = (activeDraft && cardData.draftMetadata[activeDraft]?.date) || "latest";
@@ -139,7 +130,7 @@ export function PageClient({
     return () => mq.removeEventListener("change", handler);
   }, [setColorFilter]);
 
-  // Mobile deck filter: shows only picked/floated cards in card table
+  // Mobile deck filter: shows only picked and added cards in card table
   const [deckFilterActive, setDeckFilterActive] = useState(false);
 
   // SSR-safe localhost detection: isLocalClient() is false during prerender,
@@ -151,7 +142,7 @@ export function PageClient({
   }, []);
 
   useSharedDeckLoader({
-    setDeckBuilderActive,
+    deckBuilderModalOpen,
     setDeckBuilderModalOpen,
   });
 
@@ -164,7 +155,7 @@ export function PageClient({
     [boardPhase, activeDraft, selectCard]
   );
 
-  // When deck filter is active (mobile), show only picked/floated cards.
+  // When deck filter is active (mobile), show only picked and added cards.
   // Has no effect while no seat is selected.
   const deckFilteredCards = useMemo(() => {
     if (!deckFilterActive || selectedSeat === null) return searchFilteredCards;
@@ -351,9 +342,6 @@ export function PageClient({
                     return;
                   }
                   const wasOpen = deckBuilderModalOpen;
-                  if (!deckBuilderActive) {
-                    setDeckBuilderActive(true);
-                  }
                   setDeckBuilderModalOpen(!wasOpen);
                   if (!wasOpen && activeDraft && selectedSeat !== null) {
                     track("deck_builder_open", {

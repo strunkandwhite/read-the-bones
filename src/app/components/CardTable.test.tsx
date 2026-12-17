@@ -15,7 +15,7 @@ import { render, screen, cleanup, act } from "@testing-library/react";
 import { useCardStatuses } from "@/app/stores/selectors";
 import { useCardStore, EMPTY_CARD_DATA } from "@/app/stores/cardStore";
 import { useDraftStore } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
+import { useDeckStore } from "@/app/stores/deckStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
 import { CardTable } from "./CardTable";
 import { goneByNextPick } from "@/core/pickTiming";
@@ -102,14 +102,11 @@ beforeEach(() => {
     timingModel: null,
     timingPickOverride: null,
   });
-  useLiveStore.setState({
+  useDeckStore.setState({
     floatedCards: [],
-    floatedCardsSet: new Set<string>(),
     deckState: createEmptyDeckState("", 0),
-    deckReady: false,
     deckSaveStatus: "idle",
-    deckBuilderActive: false,
-    viewingSharedDeck: false,
+    deckView: "own",
   });
 });
 
@@ -134,9 +131,8 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
     expect(getStatus()).toBe("none");
 
     await act(async () => {
-      useLiveStore.setState({
+      useDeckStore.setState({
         floatedCards: ["Lightning Bolt"],
-        floatedCardsSet: new Set(["Lightning Bolt"]),
       });
     });
 
@@ -160,18 +156,16 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
     render(<StatusProbe cardName="Lightning Bolt" />);
 
     await act(async () => {
-      useLiveStore.setState({
+      useDeckStore.setState({
         floatedCards: ["Lightning Bolt"],
-        floatedCardsSet: new Set(["Lightning Bolt"]),
       });
     });
 
     expect(getStatus()).toBe("floated");
 
     await act(async () => {
-      useLiveStore.setState({
+      useDeckStore.setState({
         floatedCards: [],
-        floatedCardsSet: new Set<string>(),
       });
     });
 
@@ -179,15 +173,12 @@ describe("useCardStatuses reactive subscriptions (used by CardTable)", () => {
   });
 
   it("does not show floated status with no seat selected", async () => {
-    useDraftStore.setState({ selectedSeat: null });
+    useDraftStore.setState({ activeDraft: "draft-1", selectedSeat: null });
 
     render(<StatusProbe cardName="Lightning Bolt" />);
 
     await act(async () => {
-      useLiveStore.setState({
-        floatedCards: ["Lightning Bolt"],
-        floatedCardsSet: new Set(["Lightning Bolt"]),
-      });
+      useDeckStore.getState().addFloat("Lightning Bolt");
     });
 
     expect(getStatus()).toBe("none");

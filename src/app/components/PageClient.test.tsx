@@ -11,7 +11,7 @@ import {
   EMPTY_DRAFT_STATS,
   _resetSearchState,
 } from "../stores/cardStore";
-import { useLiveStore, _resetDeckState } from "../stores/liveStore";
+import { useDeckStore } from "../stores/deckStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
 
 // Mock child components to simplify rendering
@@ -117,7 +117,6 @@ describe("PageClient", () => {
     // Reset store state between tests
     _resetPollingState();
     _resetSearchState();
-    _resetDeckState();
     useDraftStore.setState({
       selectedDrafts: new Set(),
       activeDraft: null,
@@ -154,12 +153,11 @@ describe("PageClient", () => {
       availableCount: 0,
       drafts: [],
     });
-    useLiveStore.setState({
+    useDeckStore.setState({
       floatedCards: [],
       deckState: createEmptyDeckState("", 0),
-      deckReady: false,
       deckSaveStatus: "idle",
-      deckBuilderActive: false,
+      deckView: "own",
     });
   });
 
@@ -380,7 +378,7 @@ describe("PageClient", () => {
       });
       await act(async () => {
         await useDraftStore.getState().refreshNow();
-        useLiveStore.setState({ floatedCards: ["Counterspell"] });
+        useDeckStore.setState({ floatedCards: ["Counterspell"] });
       });
     }
 

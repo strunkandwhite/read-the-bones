@@ -1,117 +1,137 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
-import { getCardStatus, getImageUrl } from "./selectors";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { renderHook, act } from "@testing-library/react";
+import { cardStatusOf, getImageUrl, useCanEditDeck, useCardStatus } from "./selectors";
 import { useDraftStore } from "./draftStore";
-import { useCardStore, EMPTY_CARD_DATA, EMPTY_DRAFT_STATS } from "./cardStore";
-import { useLiveStore } from "./liveStore";
+import { useCardStore } from "./cardStore";
+import { useDeckStore } from "./deckStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
 
+vi.mock("@vercel/analytics/react", () => ({ track: vi.fn() }));
+
 function resetStores() {
-  useDraftStore.setState({
-    selectedDrafts: new Set(),
-    activeDraft: null,
-    selectedSeat: null,
-    hideTaken: true,
-    completedDraftIds: [],
-    hydrated: false,
-    dataVersion: 0,
-    liveDraftStatus: null,
-    board: null,
-    poolAsOfDraft: null,
-    syncStatus: { lastSyncedAt: "0", syncInProgress: false, activeDrafts: [] },
-  });
-
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+  useDraftStore.setState({ activeDraft: null, selectedSeat: null, board: null });
   useCardStore.setState({
-    cardData: EMPTY_CARD_DATA,
-    draftStats: EMPTY_DRAFT_STATS,
-    isLoading: false,
-    searchQuery: "",
-    colorFilter: [],
-    colorFilterMode: "inclusive",
-    scryfallMatchNames: null,
     scryfallDataMap: new Map(),
-    cardStatsMap: new Map(),
-    takenCardNamesSet: undefined,
-    takenCardCounts: undefined,
     seatCardNames: undefined,
-    seatCardList: undefined,
-    bannedCardNamesSet: undefined,
-    displayCards: [],
-    searchFilteredCards: [],
-    availableCount: 0,
-    drafts: [],
-    selectedCard: null,
-    cardStatsDetail: null,
-    cardStatsLoading: false,
+    takenCardNamesSet: undefined,
   });
-
-  useLiveStore.setState({
-    floatedCards: [],
-    floatedCardsSet: new Set<string>(),
+  useDeckStore.setState({
     deckState: createEmptyDeckState("", 0),
-    deckReady: false,
-    deckSaveStatus: "idle",
-    deckBuilderActive: false,
+    deckView: "own",
+    floatedCards: [],
   });
 }
 
 // ---------------------------------------------------------------------------
-// getCardStatus
+// cardStatusOf
 // ---------------------------------------------------------------------------
 
-describe("getCardStatus", () => {
-  beforeEach(() => {
-    resetStores();
-  });
+describe("cardStatusOf", () => {
+  const none = {
+    seatCardNames: undefined,
+    takenCardNamesSet: undefined,
+    floatedCards: new Set<string>(),
+  };
 
-  it("returns 'picked' when card is in seatCardNames", () => {
-    useCardStore.setState({ seatCardNames: new Set(["Lightning Bolt"]) });
-    expect(getCardStatus("Lightning Bolt")).toBe("picked");
+  it("returns 'picked' when the seat picked the card", () => {
+    expect(
+      cardStatusOf("Lightning Bolt", { ...none, seatCardNames: new Set(["Lightning Bolt"]) })
+    ).toBe("picked");
   });
 
   it("'picked' takes priority over 'taken' when your pick took the last copy (Fury case)", () => {
-    useCardStore.setState({
+    const inputs = {
+      ...none,
       seatCardNames: new Set(["Fury"]),
       takenCardNamesSet: new Set(["Fury"]),
-    });
-    expect(getCardStatus("Fury")).toBe("picked");
+    };
+    expect(cardStatusOf("Fury", inputs)).toBe("picked");
   });
 
-  it("returns 'floated' when a seat is selected and card is in floatedCards", () => {
-    useDraftStore.setState({ selectedSeat: 3 });
-    useLiveStore.setState({
-      floatedCards: ["Dark Ritual"],
-      floatedCardsSet: new Set(["Dark Ritual"]),
-    });
-    expect(getCardStatus("Dark Ritual")).toBe("floated");
+  it("returns 'floated' for a card the viewer added", () => {
+    expect(cardStatusOf("Dark Ritual", { ...none, floatedCards: new Set(["Dark Ritual"]) })).toBe(
+      "floated"
+    );
   });
 
-  it("'floated' takes priority over 'picked'", () => {
-    useDraftStore.setState({ selectedSeat: 3 });
-    useLiveStore.setState({
-      floatedCards: ["Dark Ritual"],
-      floatedCardsSet: new Set(["Dark Ritual"]),
-    });
-    useCardStore.setState({ seatCardNames: new Set(["Dark Ritual"]) });
-    expect(getCardStatus("Dark Ritual")).toBe("floated");
+  it("'picked' takes priority over 'floated': an added card the seat picked is a pick", () => {
+    const inputs = {
+      ...none,
+      seatCardNames: new Set(["Dark Ritual"]),
+      floatedCards: new Set(["Dark Ritual"]),
+    };
+    expect(cardStatusOf("Dark Ritual", inputs)).toBe("picked");
   });
 
-  it("returns 'taken' when card is in takenCardNamesSet but not picked", () => {
-    useCardStore.setState({ takenCardNamesSet: new Set(["Brainstorm"]) });
-    expect(getCardStatus("Brainstorm")).toBe("taken");
+  it("'taken' takes priority over 'floated': an added card fully taken is taken", () => {
+    const inputs = {
+      ...none,
+      takenCardNamesSet: new Set(["Dark Ritual"]),
+      floatedCards: new Set(["Dark Ritual"]),
+    };
+    expect(cardStatusOf("Dark Ritual", inputs)).toBe("taken");
+  });
+
+  it("returns 'taken' when every copy is taken but not by the seat", () => {
+    expect(
+      cardStatusOf("Brainstorm", { ...none, takenCardNamesSet: new Set(["Brainstorm"]) })
+    ).toBe("taken");
   });
 
   it("returns 'none' for an unknown card", () => {
-    expect(getCardStatus("Unknown Card")).toBe("none");
+    expect(cardStatusOf("Unknown Card", none)).toBe("none");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// useCardStatus and useCanEditDeck
+// ---------------------------------------------------------------------------
+
+describe("store-backed selectors", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetStores();
   });
 
-  it("does not return 'floated' with no seat selected", () => {
-    useDraftStore.setState({ selectedSeat: null });
-    useLiveStore.setState({
-      floatedCards: ["Ponder"],
-      floatedCardsSet: new Set(["Ponder"]),
-    });
-    expect(getCardStatus("Ponder")).toBe("none");
+  it("useCardStatus follows a card being added and then picked", () => {
+    useDraftStore.setState({ activeDraft: "d1", selectedSeat: 3 });
+    const { result } = renderHook(() => useCardStatus("Ponder"));
+    expect(result.current).toBe("none");
+
+    act(() => useDeckStore.getState().addFloat("Ponder"));
+    expect(result.current).toBe("floated");
+
+    act(() => useCardStore.setState({ seatCardNames: new Set(["Ponder"]) }));
+    expect(result.current).toBe("picked");
+  });
+
+  it("never reports 'floated' with no seat selected", () => {
+    localStorage.setItem("localFloats:d1:3", JSON.stringify(["Ponder"]));
+    useDraftStore.setState({ activeDraft: "d1", selectedSeat: null });
+    const { result } = renderHook(() => useCardStatus("Ponder"));
+
+    act(() => useDeckStore.getState().addFloat("Ponder"));
+
+    expect(result.current).toBe("none");
+  });
+
+  it("useCanEditDeck is true only for the viewer's own deck of a selected seat", () => {
+    const { result } = renderHook(() => useCanEditDeck());
+    expect(result.current).toBe(false);
+
+    act(() => useDraftStore.setState({ activeDraft: "d1", selectedSeat: 3 }));
+    expect(result.current).toBe(true);
+
+    act(() => useDeckStore.getState().peekSeat("d1", 4));
+    expect(result.current).toBe(false);
+
+    act(() => useDeckStore.getState().showOwnDeck("d1", 3));
+    expect(result.current).toBe(true);
+
+    act(() => useDeckStore.getState().enterSharedView(createEmptyDeckState("d1", 2)));
+    expect(result.current).toBe(false);
   });
 });
 

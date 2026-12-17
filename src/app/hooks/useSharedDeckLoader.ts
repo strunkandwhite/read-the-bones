@@ -1,14 +1,20 @@
 import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { useLiveStore } from "@/app/stores/liveStore";
+import { useDeckStore } from "@/app/stores/deckStore";
+import { useDraftStore } from "@/app/stores/draftStore";
+import type { DeckState } from "@/core/types";
 
 interface UseSharedDeckLoaderProps {
-  setDeckBuilderActive: (active: boolean) => void;
+  deckBuilderModalOpen: boolean;
   setDeckBuilderModalOpen: (open: boolean) => void;
 }
 
+/**
+ * Opens the deck named by `?deck=` in the deck builder, and goes back to the
+ * selected seat's own deck once the builder closes.
+ */
 export function useSharedDeckLoader({
-  setDeckBuilderActive,
+  deckBuilderModalOpen,
   setDeckBuilderModalOpen,
 }: UseSharedDeckLoaderProps): void {
   const searchParams = useSearchParams();
@@ -24,16 +30,8 @@ export function useSharedDeckLoader({
           console.error(`Failed to load shared deck ${sharedDeckId}: ${res.status}`);
           return;
         }
-        const deckState = await res.json();
-
-        // enterSharedView atomically: sets viewingSharedDeck=true, calls
-        // setActiveDraft (which fires the subscription synchronously), and
-        // loads the shared snapshot — all before fetchDeckState can overwrite
-        // it with the viewer's own WIP deck.
-        useLiveStore.getState().enterSharedView(deckState.draftId, deckState.seat, deckState);
-
-        // Activate and open the deck builder modal
-        setDeckBuilderActive(true);
+        const snapshot = (await res.json()) as DeckState;
+        useDeckStore.getState().enterSharedView(snapshot);
         setDeckBuilderModalOpen(true);
       } catch (err) {
         console.error("Failed to load shared deck:", err);
@@ -42,4 +40,10 @@ export function useSharedDeckLoader({
 
     loadSharedDeck();
   }, [sharedDeckId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (deckBuilderModalOpen || useDeckStore.getState().deckView !== "shared") return;
+    const { activeDraft, selectedSeat } = useDraftStore.getState();
+    useDeckStore.getState().showOwnDeck(activeDraft, selectedSeat);
+  }, [deckBuilderModalOpen]);
 }

@@ -194,7 +194,7 @@ export function DeckZone({
           {floatedCount > 0 && (
             <>
               {" "}
-              · <span className="text-amber-500/80">{floatedCount} floated</span>
+              · <span className="text-amber-500/80">{floatedCount} added</span>
             </>
           )}
         </span>

@@ -138,27 +138,26 @@ describe("deck load ordering", () => {
     Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? "");
 
   async function stores() {
-    const { useLiveStore } = await import("./liveStore");
+    const { useDeckStore } = await import("./deckStore");
     const { useDraftStore } = await import("./draftStore");
-    return { live: useLiveStore, draft: useDraftStore };
+    return { decks: useDeckStore, draft: useDraftStore };
   }
-  /** Page load with the deck builder remembered as open. */
+  /** Page load with draft d1 and this seat remembered. */
   async function loadPage(seat: number) {
     localStorage.setItem("activeDraft", "d1");
     localStorage.setItem("selectedSeats", JSON.stringify({ d1: seat }));
     const s = await stores();
     s.draft.getState().hydrate({ completedDraftIds: ["old"] });
-    s.live.getState().setDeckBuilderActive(true);
     return s;
   }
 
   it("keeps and saves the arrangement in the browser", async () => {
     localStorage.setItem("localDeckState:d1:3", JSON.stringify(savedDeck("d1")));
-    const { live } = await loadPage(3);
+    const { decks } = await loadPage(3);
     await vi.advanceTimersByTimeAsync(5000);
-    expect(names(live.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
+    expect(names(decks.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
 
-    setIslands(live, 5);
+    setIslands(decks, 5);
     await vi.advanceTimersByTimeAsync(2000);
     expect(stored().basicLands.Island).toBe(5);
     expect(names(stored(), "sideboard")).toEqual(["Counterspell"]);
@@ -179,21 +178,20 @@ describe("deck load ordering", () => {
     "season click on seat 4 of a pod, coming from no draft, saves nothing (%o)",
     async (timing) => {
       latency = { ...latency, ...timing };
-      const { live, draft } = await stores();
+      const { decks, draft } = await stores();
       draft.getState().hydrate({ completedDraftIds: ["old"] });
-      live.getState().peekSeat("d1", 4);
-      live.getState().setDeckBuilderActive(true);
+      decks.getState().peekSeat("d1", 4);
       await vi.advanceTimersByTimeAsync(6000);
       const deckKeys = storedKeys().filter(
         (key) => key.startsWith("localDeckState:") || key.startsWith("localFloats:")
       );
       expect(deckKeys).toEqual([]);
-      expect(live.getState().deckState.seat).toBe(4);
+      expect(decks.getState().deckState.seat).toBe(4);
     }
   );
 
-  function setIslands(live: { getState: () => { dispatchDeck: (a: never) => void } }, n: number) {
-    live.getState().dispatchDeck({
+  function setIslands(decks: { getState: () => { editDeck: (a: never) => void } }, n: number) {
+    decks.getState().editDeck({
       type: "SET_BASICS",
       basics: { Plains: 0, Island: n, Swamp: 0, Mountain: 0, Forest: 0 },
       scryfallData: new Map(),
@@ -201,29 +199,28 @@ describe("deck load ordering", () => {
   }
   it("a quick look at seat 4 and back shows the edit just made", async () => {
     latency = { ...latency, cards: 10 };
-    const { live, draft } = await loadPage(3);
+    const { decks, draft } = await loadPage(3);
     await vi.advanceTimersByTimeAsync(3000);
-    setIslands(live, 6);
+    setIslands(decks, 6);
     draft.getState().setSelectedSeat(4);
     await vi.advanceTimersByTimeAsync(150);
     draft.getState().setSelectedSeat(3);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(live.getState().deckState.basicLands.Island).toBe(6);
+    expect(decks.getState().deckState.basicLands.Island).toBe(6);
     expect(stored().basicLands.Island).toBe(6);
   });
 
-  const shown = (live: { getState: () => { deckState: DeckState } }) =>
-    names(live.getState().deckState, "deck");
+  const shown = (decks: { getState: () => { deckState: DeckState } }) =>
+    names(decks.getState().deckState, "deck");
 
   it("season click shows the seat's picks when cards beat /live", async () => {
     latency = { ...latency, cards: 80, live: 300 };
-    const { live, draft } = await stores();
+    const { decks, draft } = await stores();
     draft.getState().hydrate({ completedDraftIds: ["old"] });
     await vi.advanceTimersByTimeAsync(1000);
-    live.getState().peekSeat("d1", 4);
-    live.getState().setDeckBuilderActive(true);
+    decks.getState().peekSeat("d1", 4);
     await vi.advanceTimersByTimeAsync(4000);
-    expect(shown(live)).toEqual(["Ponder"]);
+    expect(shown(decks)).toEqual(["Ponder"]);
   });
 
   it.each([
@@ -235,31 +232,30 @@ describe("deck load ordering", () => {
       latency = { ...latency, ...timing };
       localStorage.setItem("activeDraft", "other");
       localStorage.setItem("selectedSeats", JSON.stringify({ other: 3 }));
-      const { live, draft } = await stores();
+      const { decks, draft } = await stores();
       draft.getState().hydrate({ completedDraftIds: ["old"] });
       await vi.advanceTimersByTimeAsync(2000);
 
       const everShown = new Set<string>();
       let emptiedAfterShowing = false;
-      live.subscribe((state) => {
+      decks.subscribe((state) => {
         const cards = names(state.deckState, "deck");
         if (everShown.size > 0 && cards.length === 0) emptiedAfterShowing = true;
         cards.forEach((card) => everShown.add(card));
       });
-      live.getState().peekSeat("d1", 4);
+      decks.getState().peekSeat("d1", 4);
       everShown.clear();
-      live.getState().setDeckBuilderActive(true);
       const { getIsDeckLoading } = await import("./selectors");
       let wasLoadedButEmpty = false;
       for (let elapsed = 0; elapsed < 4000; elapsed += 5) {
         await vi.advanceTimersByTimeAsync(5);
-        const isEmpty = names(live.getState().deckState, "deck").length === 0;
+        const isEmpty = names(decks.getState().deckState, "deck").length === 0;
         if (!getIsDeckLoading() && isEmpty) wasLoadedButEmpty = true;
       }
 
       expect([...everShown]).toEqual(["Ponder"]);
       expect(wasLoadedButEmpty).toBe(false);
-      expect(live.getState().deckState.zones.deck["nc-mv-5"]).toEqual(["Ponder"]);
+      expect(decks.getState().deckState.zones.deck["nc-mv-5"]).toEqual(["Ponder"]);
       expect(emptiedAfterShowing).toBe(false);
     }
   );
@@ -268,43 +264,38 @@ describe("deck load ordering", () => {
     latency = { ...latency, cards: 10 };
     const arrangement = JSON.stringify(savedDeck("d1"));
     localStorage.setItem("localDeckState:d1:3", arrangement);
-    const { live, draft } = await stores();
+    const { decks, draft } = await stores();
     draft.getState().hydrate({ completedDraftIds: ["old"] });
-    live.getState().enterSharedView("d1", 3, createEmptyDeckState("d1", 3));
+    decks.getState().enterSharedView(createEmptyDeckState("d1", 3));
     await vi.advanceTimersByTimeAsync(3000);
-    live.getState().peekSeat("d1", 3);
-    live.getState().setDeckBuilderActive(true);
+    decks.getState().peekSeat("d1", 3);
     await vi.advanceTimersByTimeAsync(4000);
-    expect(live.getState().deckReady).toBe(true);
-    expect(shown(live)).toEqual(["Bolt", "Counterspell"]);
+    const { getIsDeckLoading } = await import("./selectors");
+    expect(getIsDeckLoading()).toBe(false);
+    expect(shown(decks)).toEqual(["Bolt", "Counterspell"]);
 
-    live.getState().leavePeek("d1", 3);
-    live.getState().setDeckBuilderActive(true);
+    decks.getState().showOwnDeck("d1", 3);
     await vi.advanceTimersByTimeAsync(4000);
-    expect(shown(live)).toEqual(["Bolt"]);
-    expect(names(live.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
+    expect(shown(decks)).toEqual(["Bolt"]);
+    expect(names(decks.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
     expect(localStorage.getItem("localDeckState:d1:3")).toBe(arrangement);
   });
 
   it("a peek shows the picks as drafted and leaves the saved arrangement alone", async () => {
     const arrangement = JSON.stringify(savedDeck("d1"));
     localStorage.setItem("localDeckState:d1:3", arrangement);
-    const { live } = await loadPage(3);
+    const { decks } = await loadPage(3);
     await vi.advanceTimersByTimeAsync(3000);
-    live.getState().setDeckBuilderActive(false);
 
-    live.getState().peekSeat("d1", 3);
-    live.getState().setDeckBuilderActive(true);
-    expect(shown(live)).toEqual(["Bolt", "Counterspell"]);
-    setIslands(live, 7);
+    decks.getState().peekSeat("d1", 3);
+    expect(shown(decks)).toEqual(["Bolt", "Counterspell"]);
+    setIslands(decks, 7);
     await vi.advanceTimersByTimeAsync(3000);
-    live.getState().setDeckBuilderActive(false);
 
-    live.getState().leavePeek("d1", 3);
-    live.getState().setDeckBuilderActive(true);
+    decks.getState().showOwnDeck("d1", 3);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(names(live.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
-    expect(live.getState().deckState.basicLands.Island).toBe(8);
+    expect(names(decks.getState().deckState, "sideboard")).toEqual(["Counterspell"]);
+    expect(decks.getState().deckState.basicLands.Island).toBe(8);
     expect(localStorage.getItem("localDeckState:d1:3")).toBe(arrangement);
   });
 
@@ -316,15 +307,14 @@ describe("deck load ordering", () => {
     localStorage.setItem("localDeckState:d1:3", JSON.stringify(deck));
     localStorage.setItem("activeDraft", "other");
     localStorage.setItem("selectedSeats", JSON.stringify({ other: 1 }));
-    const { live, draft } = await stores();
+    const { decks, draft } = await stores();
     draft.getState().hydrate({ completedDraftIds: ["old"] });
     await vi.advanceTimersByTimeAsync(2000);
     latency.other = 800;
     draft.getState().setViewTarget(null, null);
-    live.getState().leavePeek("other", 1); // builder closed: back on the viewer's pod
+    decks.getState().showOwnDeck("other", 1); // builder closed: back on the viewer's pod
     await vi.advanceTimersByTimeAsync(300);
-    live.getState().peekSeat("d1", 3); // next player clicked
-    live.getState().setDeckBuilderActive(true);
+    decks.getState().peekSeat("d1", 3); // next player clicked
     await vi.advanceTimersByTimeAsync(5000);
     expect([names(stored(), "deck"), names(stored(), "sideboard")]).toEqual([
       ["Bolt"],
@@ -346,94 +336,99 @@ describe("deck load ordering", () => {
       podPicks = { a: [{ name: "Wish", seat: 1 }], b: [{ name: "Lotus", seat: 2 }] };
       latency = { ...latency, cards: 100 };
       localStorage.setItem("localFloats:b:3", JSON.stringify(["Wish", "Lotus"]));
-      const { live, draft } = await openDraft("a");
+      const { decks, draft } = await openDraft("a");
       await vi.advanceTimersByTimeAsync(2000);
 
       draft.getState().setActiveDraft("b");
       expect(storedFloats("b", 3)).toEqual(["Wish", "Lotus"]);
-      expect(live.getState().floatedCards).toEqual(["Wish", "Lotus"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish", "Lotus"]);
 
-      // B's own board takes Lotus; Wish was only taken in A.
+      // B's own board takes Lotus; Wish was only taken in A. Lotus leaves the
+      // screen, and storage is untouched.
       await vi.advanceTimersByTimeAsync(2000);
-      expect(storedFloats("b", 3)).toEqual(["Wish"]);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(shown(decks)).toEqual(["Wish"]);
+      expect(storedFloats("b", 3)).toEqual(["Wish", "Lotus"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish", "Lotus"]);
     });
 
     it("the card data of the pod just left, arriving late, does not drop added cards", async () => {
       podPicks = { a: [{ name: "Wish", seat: 1 }], b: [{ name: "Lotus", seat: 2 }] };
       latency = { ...latency, live: 100, cards: 600, "live:b": 2000 };
       localStorage.setItem("localFloats:b:3", JSON.stringify(["Wish", "Lotus"]));
-      const { live, draft } = await openDraft("a");
+      const { decks, draft } = await openDraft("a");
       await vi.advanceTimersByTimeAsync(300);
 
       // A's /api/cards is still in flight, and lands while B has no board.
       draft.getState().setActiveDraft("b");
       await vi.advanceTimersByTimeAsync(500);
       expect(storedFloats("b", 3)).toEqual(["Wish", "Lotus"]);
-      expect(live.getState().floatedCards).toEqual(["Wish", "Lotus"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish", "Lotus"]);
 
+      // B's own board takes Lotus: it leaves the screen, and storage is untouched.
       await vi.advanceTimersByTimeAsync(3000);
-      expect(storedFloats("b", 3)).toEqual(["Wish"]);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(shown(decks)).toEqual(["Wish"]);
+      expect(storedFloats("b", 3)).toEqual(["Wish", "Lotus"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish", "Lotus"]);
     });
 
     it("a season peek at another pod shows no added cards and drops none", async () => {
       podPicks = { b: [{ name: "Lotus", seat: 2 }], c: [{ name: "Wish", seat: 1 }] };
       localStorage.setItem("localFloats:b:3", JSON.stringify(["Wish"]));
       localStorage.setItem("localFloats:c:4", JSON.stringify(["Brainstorm"]));
-      const { live } = await openDraft("b");
+      const { decks } = await openDraft("b");
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish"]);
 
-      live.getState().peekSeat("c", 4);
+      decks.getState().peekSeat("c", 4);
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual([]);
+      expect(decks.getState().floatedCards).toEqual([]);
 
-      live.getState().leavePeek("b", 3);
+      decks.getState().showOwnDeck("b", 3);
       expect(storedFloats("b", 3)).toEqual(["Wish"]);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish"]);
       await vi.advanceTimersByTimeAsync(2000);
       expect(storedFloats("b", 3)).toEqual(["Wish"]);
       expect(storedFloats("c", 4)).toEqual(["Brainstorm"]);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish"]);
+      expect(shown(decks)).toEqual(["Wish"]);
     });
 
     it("a peek at another seat of the same pod shows no added cards and stores none", async () => {
       localStorage.setItem("localFloats:d1:3", JSON.stringify(["Wish"]));
       localStorage.setItem("localFloats:d1:4", JSON.stringify(["Lotus"]));
-      const { live } = await openDraft("d1");
+      const { decks } = await openDraft("d1");
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish"]);
 
-      live.getState().peekSeat("d1", 4);
+      decks.getState().peekSeat("d1", 4);
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual([]);
-      live.getState().addFloat("Brainstorm");
-      live.getState().removeFloat("Lotus");
-      expect(live.getState().floatedCards).toEqual([]);
+      expect(decks.getState().floatedCards).toEqual([]);
+      decks.getState().addFloat("Brainstorm");
+      decks.getState().removeFloat("Lotus");
+      expect(decks.getState().floatedCards).toEqual([]);
       expect(storedFloats("d1", 4)).toEqual(["Lotus"]);
       expect(storedFloats("d1", 3)).toEqual(["Wish"]);
 
-      live.getState().leavePeek("d1", 3);
+      decks.getState().showOwnDeck("d1", 3);
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish"]);
     });
 
     it("Add and Remove in a shared view of another draft write nothing", async () => {
       localStorage.setItem("selectedSeats", JSON.stringify({ d1: 3, d2: 5 }));
       localStorage.setItem("localFloats:d2:5", JSON.stringify(["Wish"]));
       localStorage.setItem("activeDraft", "d1");
-      const { live, draft } = await stores();
+      const { decks, draft } = await stores();
       draft.getState().hydrate({ completedDraftIds: ["old"] });
       await vi.advanceTimersByTimeAsync(1000);
 
-      live.getState().enterSharedView("d2", 2, createEmptyDeckState("d2", 2));
+      decks.getState().enterSharedView(createEmptyDeckState("d2", 2));
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual([]);
+      expect(decks.getState().floatedCards).toEqual([]);
 
-      live.getState().addFloat("Lotus");
-      live.getState().removeFloat("Wish");
-      expect(live.getState().floatedCards).toEqual([]);
+      decks.getState().addFloat("Lotus");
+      decks.getState().removeFloat("Wish");
+      expect(decks.getState().floatedCards).toEqual([]);
       expect(storedFloats("d2", 2)).toBeNull();
       expect(storedFloats("d2", 5)).toEqual(["Wish"]);
     });
@@ -441,14 +436,14 @@ describe("deck load ordering", () => {
     it("a shared link to the viewer's own draft shows no added cards and stores none", async () => {
       localStorage.setItem("localFloats:d1:3", JSON.stringify(["Wish"]));
       localStorage.setItem("localFloats:d1:4", JSON.stringify(["Lotus"]));
-      const { live } = await openDraft("d1");
+      const { decks } = await openDraft("d1");
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual(["Wish"]);
+      expect(decks.getState().floatedCards).toEqual(["Wish"]);
 
-      live.getState().enterSharedView("d1", 4, createEmptyDeckState("d1", 4));
-      expect(live.getState().floatedCards).toEqual([]);
+      decks.getState().enterSharedView(createEmptyDeckState("d1", 4));
+      expect(decks.getState().floatedCards).toEqual([]);
       await vi.advanceTimersByTimeAsync(2000);
-      expect(live.getState().floatedCards).toEqual([]);
+      expect(decks.getState().floatedCards).toEqual([]);
       expect(storedFloats("d1", 3)).toEqual(["Wish"]);
       expect(storedFloats("d1", 4)).toEqual(["Lotus"]);
     });
@@ -464,46 +459,55 @@ describe("deck load ordering", () => {
       localStorage.setItem("localFloats:b:3", JSON.stringify(["X"]));
     }
 
-    /** Advances time in small steps, checking X is kept in storage and on screen. */
+    /**
+     * Advances time in small steps, checking X is kept in storage and, once on
+     * screen, stays there; by the end it must be on screen.
+     */
     async function expectXKeptFor(
-      live: { getState: () => { floatedCards: string[] } },
+      decks: { getState: () => { floatedCards: string[]; deckState: DeckState } },
       ms: number
     ) {
+      let xWasShown = false;
       for (let elapsed = 0; elapsed < ms; elapsed += 10) {
         await vi.advanceTimersByTimeAsync(10);
         expect(storedFloats("b", 3)).toEqual(["X"]);
-        expect(live.getState().floatedCards).toEqual(["X"]);
+        expect(decks.getState().floatedCards).toEqual(["X"]);
+        const xIsShown = shown(decks).includes("X");
+        if (xWasShown) expect(xIsShown).toBe(true);
+        xWasShown ||= xIsShown;
       }
+      expect(shown(decks)).toEqual(["X"]);
     }
 
     it("switching drafts keeps a card whose other copy is free in the new draft", async () => {
       xHalfTakenInB();
-      const { live, draft } = await openDraft("a");
+      const { decks, draft } = await openDraft("a");
       await vi.advanceTimersByTimeAsync(2000);
 
       draft.getState().setActiveDraft("b");
-      await expectXKeptFor(live, 3000);
+      await expectXKeptFor(decks, 3000);
     });
 
     it("page load keeps a card whose other copy is free, before the draft's card data lands", async () => {
       xHalfTakenInB();
-      const { live } = await openDraft("b");
-      await expectXKeptFor(live, 3000);
+      const { decks } = await openDraft("b");
+      await expectXKeptFor(decks, 3000);
     });
 
-    it("drops the card once the new draft's card data shows every copy taken", async () => {
+    it("hides the card once the new draft's card data shows every copy taken", async () => {
       xHalfTakenInB();
       podPicks.b = [
         { name: "X", seat: 2 },
         { name: "X", seat: 4 },
       ];
-      const { live, draft } = await openDraft("a");
+      const { decks, draft } = await openDraft("a");
       await vi.advanceTimersByTimeAsync(2000);
 
       draft.getState().setActiveDraft("b");
       await vi.advanceTimersByTimeAsync(3000);
-      expect(storedFloats("b", 3)).toEqual([]);
-      expect(live.getState().floatedCards).toEqual([]);
+      expect(shown(decks)).toEqual([]);
+      expect(storedFloats("b", 3)).toEqual(["X"]);
+      expect(decks.getState().floatedCards).toEqual(["X"]);
     });
   });
 });

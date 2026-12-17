@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { track } from "@vercel/analytics/react";
 import { useDraftStore } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
+import { useDeckStore } from "@/app/stores/deckStore";
 
 interface UseSeasonViewReturn {
   /** The season being viewed (a date or "latest"), or null when closed. */
@@ -67,7 +67,7 @@ export function useSeatPeek({
     if (deckBuilderModalOpen || !returnTo.current) return;
     const { draftId, seat } = returnTo.current;
     returnTo.current = null;
-    useLiveStore.getState().leavePeek(draftId, seat);
+    useDeckStore.getState().showOwnDeck(draftId, seat);
   }, [deckBuilderModalOpen]);
 
   return useCallback(
@@ -76,7 +76,7 @@ export function useSeatPeek({
       // Already peeking (the name keeps focus, so Enter fires it again): the
       // current selection is the peeked seat, not the viewer's own.
       returnTo.current ??= { draftId: activeDraft, seat: selectedSeat };
-      useLiveStore.getState().peekSeat(draftId, seat);
+      useDeckStore.getState().peekSeat(draftId, seat);
       openDeckBuilder();
       track("season_deck_open", { draft: draftId, seat });
     },

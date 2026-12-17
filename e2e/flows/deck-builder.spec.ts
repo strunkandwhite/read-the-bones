@@ -318,9 +318,9 @@ test.describe("Adding cards to the deck builder", () => {
     });
     await expect(page.getByRole("button", { name: "Sylvan Library" }).first()).toBeVisible();
 
-    // Wait for the local float to land in storage before reloading. (The full
-    // deckState key is only written once an arrangement edit dirties the deck —
-    // unit tests cover that path; this flow persists via localFloats.)
+    // Wait for the added card to land in storage before reloading. (The
+    // deckState key is only written by an arrangement edit — unit tests cover
+    // that path; this flow persists via localFloats.)
     await page.waitForFunction(() => localStorage.getItem("localFloats:gamma:1") !== null);
 
     // Reload — the added card must survive (localStorage persistence).
@@ -367,12 +367,12 @@ test.describe("Adding cards to the deck builder", () => {
     await expect(page.getByRole("button", { name: "Sylvan Library" }).first()).toBeVisible({
       timeout: 10000,
     });
-    // While floated, the card carries the speculative ✕ control. dnd-kit's
-    // sortable wrapper also gets role="button" (name "Sylvan Library Remove
-    // speculative card"), so match the ✕ control's exact accessible name to
+    // While added, the card carries the ✕ control. dnd-kit's
+    // sortable wrapper also gets role="button" (name "Sylvan Library Remove from
+    // Deck Builder"), so match the ✕ control's exact accessible name to
     // avoid also counting that outer wrapper.
     await expect(
-      page.getByRole("button", { name: "Remove speculative card", exact: true })
+      page.getByRole("button", { name: "Remove from Deck Builder", exact: true })
     ).toHaveCount(1);
 
     // Subsequent polls report that seat 1 — the viewed seat — picked the card.
@@ -399,13 +399,13 @@ test.describe("Adding cards to the deck builder", () => {
     );
 
     // Poll interval is 10s: after the next poll the card must remain in the
-    // deck as a real pick — no speculative ✕ — and the stored float clears.
+    // deck as a real pick, without the ✕; storage keeps the added card.
     await expect(
-      page.getByRole("button", { name: "Remove speculative card", exact: true })
+      page.getByRole("button", { name: "Remove from Deck Builder", exact: true })
     ).toHaveCount(0, { timeout: 15000 });
     await expect(page.getByRole("button", { name: "Sylvan Library" }).first()).toBeVisible();
     const floats = await page.evaluate(() => localStorage.getItem("localFloats:gamma:1"));
-    expect(floats).toBe("[]");
+    expect(floats).toBe('["Sylvan Library"]');
   });
 
   test("a pick by another seat removes the added card from the deck builder", async ({ page }) => {
@@ -458,6 +458,6 @@ test.describe("Adding cards to the deck builder", () => {
       timeout: 15000,
     });
     const floats = await page.evaluate(() => localStorage.getItem("localFloats:gamma:1"));
-    expect(floats).toBe("[]");
+    expect(floats).toBe('["Sylvan Library"]');
   });
 });

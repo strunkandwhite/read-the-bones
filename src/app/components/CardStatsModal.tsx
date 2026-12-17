@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useCallback, useState, useRef } from "react";
 import { useCardStore } from "@/app/stores/cardStore";
 import { useDraftStore } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
-import { useCardStatus, getImageUrl } from "@/app/stores/selectors";
+import { useDeckStore } from "@/app/stores/deckStore";
+import { useCanEditDeck, useCardStatus, getImageUrl } from "@/app/stores/selectors";
 import { isLocalClient } from "@/core/isLocal";
 import { colorPairBg } from "@/core/manaColors";
 import type { CardStatsData } from "@/app/stores/cardStore";
@@ -36,11 +36,11 @@ export function CardStatsModal() {
   // Draft store
   const activeDraft = useDraftStore((s) => s.activeDraft);
   const board = useDraftStore((s) => s.board);
-  const hasSeat = useDraftStore((s) => s.selectedSeat !== null);
 
-  // Live store
-  const addFloat = useLiveStore((s) => s.addFloat);
-  const removeFloat = useLiveStore((s) => s.removeFloat);
+  // Deck store
+  const addFloat = useDeckStore((s) => s.addFloat);
+  const removeFloat = useDeckStore((s) => s.removeFloat);
+  const canEditDeck = useCanEditDeck();
 
   const isOpen = !!selectedCard;
   const isLocal = useMemo(() => isLocalClient(), []);
@@ -55,8 +55,8 @@ export function CardStatsModal() {
 
   const scryfallImageUrl = useMemo(() => getImageUrl(selectedCard), [selectedCard]);
 
-  // useCardStatus subscribes to all actual inputs of getCardStatus (float, pick, taken,
-  // seat) so this result updates reactively without a hand-mirrored dep list.
+  // useCardStatus subscribes to every input of the status (added, picked, taken),
+  // so this result updates reactively without a hand-mirrored dep list.
   const cardStatus: CardStatus = useCardStatus(selectedCard ?? null);
 
   // Disable the button briefly after any action to prevent double-clicks.
@@ -146,7 +146,7 @@ export function CardStatsModal() {
                 className="mx-auto w-[180px] rounded-lg sm:w-[220px]"
               />
             )}
-            {hasSeat && (cardStatus === "none" || cardStatus === "floated") && (
+            {canEditDeck && (cardStatus === "none" || cardStatus === "floated") && (
               <div className="mt-3 flex flex-col gap-2">
                 <FloatButton
                   isFloated={cardStatus === "floated"}

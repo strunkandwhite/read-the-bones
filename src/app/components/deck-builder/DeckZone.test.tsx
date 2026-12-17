@@ -44,7 +44,7 @@ function zoneGrids(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>("div.grid-cols-7"));
 }
 
-/** The zone-level summary line (total, picked/floated, c·s·l). */
+/** The zone-level summary line (total, picked/added, c·s·l). */
 function zoneHeader(zone: "deck" | "sideboard"): HTMLElement {
   return screen.getByText(zone === "deck" ? "Deck" : "Sideboard").parentElement!;
 }
@@ -117,8 +117,8 @@ describe("DeckZone", () => {
       { floatedCards: ["Lightning Bolt"], onRemoveFloat: () => {} }
     );
 
-    expect(screen.getByLabelText("Remove speculative card")).toBeTruthy();
-    expect(within(zoneHeader("deck")).getByText("1 floated")).toBeTruthy();
+    expect(screen.getByLabelText("Remove from Deck Builder")).toBeTruthy();
+    expect(within(zoneHeader("deck")).getByText("1 added")).toBeTruthy();
   });
 });
 

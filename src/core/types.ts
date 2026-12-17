@@ -161,7 +161,8 @@ export type BasicLandCounts = {
 };
 
 /**
- * Complete deck builder state, saved in the browser and in shared deck snapshots.
+ * One seat's deck builder arrangement. The viewer's own is saved in the browser under its
+ * draftId and seat; a shared deck snapshot is stored on the server.
  */
 export type DeckState = {
   draftId: string;

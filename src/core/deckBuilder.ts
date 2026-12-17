@@ -242,10 +242,6 @@ export type DeckAction =
       scryfallData: Map<string, ScryCard>;
     }
   | {
-      type: "INIT_FROM_SNAPSHOT";
-      snapshot: DeckState;
-    }
-  | {
       type: "REORDER_CARD";
       zone: "deck" | "sideboard";
       column: string;
@@ -394,10 +390,6 @@ export function deckReducer(state: DeckState, action: DeckAction): DeckState {
         Forest: 0,
       };
       return next;
-    }
-
-    case "INIT_FROM_SNAPSHOT": {
-      return structuredClone(action.snapshot);
     }
 
     case "REORDER_CARD": {

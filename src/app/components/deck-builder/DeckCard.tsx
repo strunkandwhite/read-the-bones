@@ -78,7 +78,7 @@ export function DeckCard({
           {cardName}
         </div>
       )}
-      {/* Remove button for floated cards — top right */}
+      {/* Remove button for added cards — top right */}
       {isFloated && onRemoveFloat && (
         <button
           onClick={(e) => {
@@ -87,8 +87,8 @@ export function DeckCard({
           }}
           onPointerDown={(e) => e.stopPropagation()}
           className="absolute top-0.5 right-0.5 z-10 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover/card:opacity-100 hover:bg-red-600"
-          title="Remove speculative card"
-          aria-label="Remove speculative card"
+          title="Remove from Deck Builder"
+          aria-label="Remove from Deck Builder"
         >
           <svg
             viewBox="0 0 16 16"

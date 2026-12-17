@@ -5,7 +5,8 @@ import { CardStatsModal } from "./CardStatsModal";
 import type { PartnerEntry } from "@/core/partners";
 import { useCardStore } from "@/app/stores/cardStore";
 import { useDraftStore } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
+import { useDeckStore } from "@/app/stores/deckStore";
+import { useCanEditDeck } from "@/app/stores/selectors";
 
 // Mock the Zustand stores
 vi.mock("@/app/stores/cardStore", () => {
@@ -34,19 +35,10 @@ vi.mock("@/app/stores/draftStore", () => {
   return { useDraftStore: store };
 });
 
-vi.mock("@/app/stores/liveStore", () => {
-  const store: ReturnType<typeof vi.fn> & { getState: ReturnType<typeof vi.fn> } = Object.assign(
-    vi.fn(),
-    {
-      getState: vi.fn(() => ({
-        floatedCardsSet: new Set(),
-      })),
-    }
-  );
-  return { useLiveStore: store };
-});
+vi.mock("@/app/stores/deckStore", () => ({ useDeckStore: vi.fn() }));
 
 vi.mock("@/app/stores/selectors", () => ({
+  useCanEditDeck: vi.fn(() => false),
   useCardStatus: vi.fn(() => "none" as const),
   getImageUrl: vi.fn((name: string | null) =>
     name ? "https://cards.scryfall.io/normal/front/bolt.jpg" : undefined
@@ -71,7 +63,7 @@ function setupStoreMocks(
     isOpen?: boolean;
     activeDraft?: string | null;
     boardPhase?: string | null;
-    selectedSeat?: number | null;
+    canEditDeck?: boolean;
     partners?: PartnerEntry[];
     cubeCardNames?: string[];
     bannedCardNames?: string[];
@@ -98,10 +90,9 @@ function setupStoreMocks(
       overrides.boardPhase || overrides.picks
         ? { phase: overrides.boardPhase ?? "drafting", picks: overrides.picks ?? [] }
         : null,
-    selectedSeat: overrides.selectedSeat ?? null,
   };
 
-  const liveState: Record<string, unknown> = {
+  const deckStoreState: Record<string, unknown> = {
     addFloat: vi.fn(),
     removeFloat: vi.fn(),
   };
@@ -112,9 +103,10 @@ function setupStoreMocks(
   (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
     (selector: (state: Record<string, unknown>) => unknown) => selector(draftState)
   );
-  (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
-    (selector: (state: Record<string, unknown>) => unknown) => selector(liveState)
+  (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    (selector: (state: Record<string, unknown>) => unknown) => selector(deckStoreState)
   );
+  vi.mocked(useCanEditDeck).mockReturnValue(overrides.canEditDeck ?? false);
 }
 
 beforeEach(() => {
@@ -159,9 +151,9 @@ describe("CardStatsModal", () => {
     );
     (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       (selector: (state: Record<string, unknown>) => unknown) =>
-        selector({ activeDraft: null, liveDraftStatus: null, selectedSeat: null })
+        selector({ activeDraft: null, liveDraftStatus: null })
     );
-    (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       (selector: (state: Record<string, unknown>) => unknown) =>
         selector({
           addFloat: vi.fn(),
@@ -172,20 +164,25 @@ describe("CardStatsModal", () => {
     expect(container.children.length).toBe(0);
   });
 
-  it("shows Add to Deck Builder when a seat is selected", async () => {
+  it("shows Add to Deck Builder when the viewer can edit the seat's deck", async () => {
     const { useCardStatus } = await import("@/app/stores/selectors");
     (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue("none");
 
-    setupStoreMocks({ activeDraft: "test-draft", boardPhase: "complete", selectedSeat: 1 });
+    setupStoreMocks({ activeDraft: "test-draft", boardPhase: "complete", canEditDeck: true });
     render(<CardStatsModal />);
     expect(screen.getByRole("button", { name: "Add to Deck Builder" })).toBeTruthy();
   });
 
-  it("shows no action buttons with no seat selected", () => {
-    setupStoreMocks({ activeDraft: "test-draft", boardPhase: "drafting" });
-    render(<CardStatsModal />);
-    expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Remove from Deck Builder" })).toBeNull();
+  it("shows no action buttons when the deck cannot be edited: no seat, a peek or a shared deck", async () => {
+    const { useCardStatus } = await import("@/app/stores/selectors");
+    setupStoreMocks({ activeDraft: "test-draft", boardPhase: "drafting", canEditDeck: false });
+    for (const status of ["none", "floated"] as const) {
+      (useCardStatus as ReturnType<typeof vi.fn>).mockReturnValue(status);
+      render(<CardStatsModal />);
+      expect(screen.queryByRole("button", { name: "Add to Deck Builder" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove from Deck Builder" })).toBeNull();
+      cleanup();
+    }
   });
 
   describe("action button interactions", () => {
@@ -211,15 +208,16 @@ describe("CardStatsModal", () => {
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({ activeDraft: "test-draft", board: { phase: "drafting" }, selectedSeat: 1 })
+          selector({ activeDraft: "test-draft", board: { phase: "drafting" } })
       );
-      (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             addFloat,
             removeFloat,
           })
       );
+      vi.mocked(useCanEditDeck).mockReturnValue(true);
       return { addFloat, removeFloat, clearSelectedCard };
     }
 
@@ -304,9 +302,9 @@ describe("CardStatsModal", () => {
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({ activeDraft: null, board: null, selectedSeat: null })
+          selector({ activeDraft: null, board: null })
       );
-      (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             addFloat: vi.fn(),
@@ -337,9 +335,9 @@ describe("CardStatsModal", () => {
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({ activeDraft: null, board: null, selectedSeat: null })
+          selector({ activeDraft: null, board: null })
       );
-      (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             addFloat: vi.fn(),
@@ -373,9 +371,9 @@ describe("CardStatsModal", () => {
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({ activeDraft: null, board: null, selectedSeat: null })
+          selector({ activeDraft: null, board: null })
       );
-      (useLiveStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
           selector({
             addFloat: vi.fn(),

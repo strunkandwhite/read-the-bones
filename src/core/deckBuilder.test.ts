@@ -1031,46 +1031,6 @@ describe("deckReducer", () => {
     });
   });
 
-  describe("INIT_FROM_SNAPSHOT", () => {
-    it("replaces entire state", () => {
-      const state = createEmptyDeckState("tarkir", 1);
-      const snapshot: DeckState = {
-        draftId: "innistrad",
-        seat: 5,
-        zones: {
-          deck: {
-            "mv-0-1": ["Lightning Bolt"],
-            "mv-2": [],
-            "mv-3": [],
-            "mv-4": [],
-            "mv-5": [],
-            "mv-6+": [],
-            lands: [],
-          },
-          sideboard: {
-            "mv-0-1": [],
-            "mv-2": ["Counterspell"],
-            "mv-3": [],
-            "mv-4": [],
-            "mv-5": [],
-            "mv-6+": [],
-            lands: [],
-          },
-        },
-        basicLands: { Plains: 0, Island: 0, Swamp: 0, Mountain: 0, Forest: 0 },
-      };
-      const result = deckReducer(state, {
-        type: "INIT_FROM_SNAPSHOT",
-        snapshot,
-      });
-      expect(result.draftId).toBe("innistrad");
-      expect(result.seat).toBe(5);
-      expect(result.zones.deck["mv-0-1"]).toEqual(["Lightning Bolt"]);
-      // Verify it's a clone, not the same reference
-      expect(result).not.toBe(snapshot);
-    });
-  });
-
   describe("REORDER_CARD", () => {
     it("reorders a card within a column", () => {
       let state = createEmptyDeckState("tarkir", 1);

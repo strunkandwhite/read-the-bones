@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { createEmptyDeckState } from "@/core/deckBuilder";
 import { useDraftStore, type BoardData } from "@/app/stores/draftStore";
-import { useLiveStore } from "@/app/stores/liveStore";
+import { useDeckStore } from "@/app/stores/deckStore";
 import { DeckBuilderPanel } from "./DeckBuilderPanel";
 
 vi.mock("@vercel/analytics/react", () => ({ track: vi.fn() }));
@@ -29,8 +29,8 @@ describe("DeckBuilderPanel", () => {
 
   afterEach(() => {
     cleanup();
+    // Clearing the selection also puts the store back on the viewer's own deck.
     useDraftStore.setState({ activeDraft: null, selectedSeat: null });
-    useLiveStore.setState({ isPeekingSeat: false });
     vi.restoreAllMocks();
   });
 
@@ -41,38 +41,40 @@ describe("DeckBuilderPanel", () => {
     act(() => useDraftStore.setState({ board }));
 
     expect(screen.queryByText("Loading picks...")).toBeNull();
-    expect(useLiveStore.getState().deckState.seat).toBe(4);
+    expect(useDeckStore.getState().deckState.seat).toBe(4);
   });
 
   it.each([
-    { isPeekingSeat: false, editable: true },
-    { isPeekingSeat: true, editable: false },
-  ])(
-    "can be edited unless the seat is only being peeked at (%o)",
-    ({ isPeekingSeat, editable }) => {
-      useDraftStore.setState({ board });
-      const deckState = createEmptyDeckState("draft-1", 4);
-      deckState.zones.deck["mv-2"] = ["Counterspell"];
-      useLiveStore.setState({ isPeekingSeat, deckState, deckReady: true });
-      render(<DeckBuilderPanel draftName="Fatal Push" onClose={() => {}} />);
+    { peeking: false, editable: true },
+    { peeking: true, editable: false },
+  ])("can be edited unless the seat is only being peeked at (%o)", ({ peeking, editable }) => {
+    const pick = {
+      pickN: 1,
+      seat: 4,
+      cardName: "Counterspell",
+      oracleId: "",
+      colorIdentity: [],
+      manaCost: "",
+    };
+    useDraftStore.setState({ board: { ...board, picks: [pick] } });
+    if (peeking) useDeckStore.getState().peekSeat("draft-1", 4);
+    render(<DeckBuilderPanel draftName="Fatal Push" onClose={() => {}} />);
 
-      expect(screen.queryAllByRole("button", { name: "Add Basic Lands" })).toHaveLength(+editable);
-      expect(screen.queryAllByRole("button", { name: "Clear Deck" })).toHaveLength(+editable);
-      const card = screen.getByText("Counterspell").parentElement!;
-      expect(card.getAttribute("aria-disabled")).toBe(String(!editable));
-      expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Share Deck" })).toBeTruthy();
-    }
-  );
+    expect(screen.queryAllByRole("button", { name: "Add Basic Lands" })).toHaveLength(+editable);
+    expect(screen.queryAllByRole("button", { name: "Clear Deck" })).toHaveLength(+editable);
+    const card = screen.getByText("Counterspell").parentElement!;
+    expect(card.getAttribute("aria-disabled")).toBe(String(!editable));
+    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Share Deck" })).toBeTruthy();
+  });
 
   it("shows a shared deck without waiting for the draft's picks", () => {
-    useLiveStore.setState({
-      viewingSharedDeck: true,
-      deckReady: true,
-      deckState: createEmptyDeckState("draft-1", 4),
-    });
+    const snapshot = createEmptyDeckState("draft-1", 4);
+    snapshot.zones.deck["mv-2"] = ["Counterspell"];
+    useDeckStore.getState().enterSharedView(snapshot);
     render(<DeckBuilderPanel draftName="Fatal Push" onClose={() => {}} />);
 
     expect(screen.queryByText("Loading picks...")).toBeNull();
+    expect(screen.getByText("Counterspell")).toBeTruthy();
   });
 });
