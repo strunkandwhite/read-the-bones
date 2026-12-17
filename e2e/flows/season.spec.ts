@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createMockContext } from "../helpers/mock-api";
-import { authenticateAs } from "../helpers/auth";
+import { rememberSelection } from "../helpers/selection";
 import { openDraftBoard, openSettings } from "../helpers/assertions";
 
 const seasonView = (page: Page) => page.getByRole("dialog", { name: "Season standings" });
@@ -8,15 +8,9 @@ const gammaPod = (page: Page) => page.getByRole("region", { name: "Gamma Pod" })
 const deckBuilderHeading = (page: Page) => page.getByTestId("deck-builder-seat");
 
 test.describe("Season view", () => {
-  // Signed in as Alice, seat 3 of gamma.
   test.beforeEach(async ({ page }) => {
-    await authenticateAs(page, { draftId: "gamma" });
-    await page.addInitScript(() => {
-      if (!localStorage.getItem("selectedSeats")) {
-        localStorage.setItem("selectedSeats", JSON.stringify({ gamma: 3 }));
-      }
-    });
-    await createMockContext(page, "deck-builder");
+    await rememberSelection(page, { draftId: "gamma", seat: 3 });
+    await createMockContext(page, "sheet-draft");
   });
 
   test("a link opens every pod in the season", async ({ page }) => {
@@ -63,12 +57,6 @@ test.describe("Season view", () => {
   });
 
   test("clicking a player builds their deck, and closing it goes back", async ({ page }) => {
-    const deckSaves: string[] = [];
-    page.on("request", (request) => {
-      if (request.method() === "PUT" && request.url().includes("/deck-state")) {
-        deckSaves.push(request.url());
-      }
-    });
     await page.goto("/?season=latest");
 
     await gammaPod(page).getByRole("button", { name: "Carol" }).click();
@@ -95,7 +83,10 @@ test.describe("Season view", () => {
       localStorage.getItem("selectedSeats"),
     ]);
     expect(remembered).toEqual(["gamma", JSON.stringify({ gamma: 3 })]);
-    expect(deckSaves).toEqual([]);
+    const savedDecks = await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith("localDeckState:")),
+    );
+    expect(savedDecks).not.toContain("localDeckState:gamma:2");
   });
 
   test("a player in another pod opens, and the viewer's own pod returns", async ({ page }) => {

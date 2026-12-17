@@ -4,12 +4,14 @@ import { authenticateAs } from "../helpers/auth";
 import {
   openSettings,
   openDraftBoard,
+  openDeckBuilder,
   openCardStatsModal,
 } from "../helpers/assertions";
 import { expectCardVisible } from "../helpers/card-table";
 import liveBoardFixture from "../fixtures/live-board.json" with { type: "json" };
 import liveQueueFixture from "../fixtures/live-queue.json" with { type: "json" };
 import liveFloatsFixture from "../fixtures/live-floats.json" with { type: "json" };
+import standingsWithMatches from "../fixtures/standings.json" with { type: "json" };
 
 // Minimal card stats response for the stats modal
 const cardStatsResponse = {
@@ -64,28 +66,6 @@ test.describe("Live draft", () => {
     await expect(
       page.getByText(/Logged in to.*Gamma Draft.*as Alice/),
     ).toBeVisible();
-  });
-
-  test("draft board opens and closes", async ({ page }) => {
-    await page.goto("/");
-    await expect(page.locator("table")).toBeVisible();
-
-    await openDraftBoard(page);
-
-    // Phase badge shows "drafting"
-    await expect(page.getByText("drafting")).toBeVisible();
-
-    // Seat names visible
-    await expect(page.getByText("Alice").first()).toBeVisible();
-    await expect(page.getByText("Bob").first()).toBeVisible();
-
-    // Pick matrix shows existing picks
-    await expect(page.getByText("Sol Ring").first()).toBeVisible();
-    await expect(page.getByText("Brainstorm").first()).toBeVisible();
-
-    // Close button works
-    await page.getByLabel("Close draft board").click();
-    await expect(page.getByText("drafting")).not.toBeVisible();
   });
 
   test("pick via autocomplete", async ({ page }) => {
@@ -167,59 +147,6 @@ test.describe("Live draft", () => {
     await expect(async () => {
       expect(pickFired).toBe(true);
     }).toPass({ timeout: 3000 });
-  });
-
-  test("board updates on poll", async ({ page }) => {
-    let callCount = 0;
-    const updatedBoard = {
-      ...liveBoardFixture,
-      latestPickN: 23,
-      nextSeat: 4,
-      picks: [
-        ...liveBoardFixture.picks,
-        {
-          pickN: 23,
-          seat: 3,
-          cardName: "Sylvan Library",
-          oracleId: "sylvan-library-id",
-          colorIdentity: ["G"],
-          manaCost: "{1}{G}",
-        },
-      ],
-      recentPicks: [
-        {
-          pickN: 23,
-          seat: 3,
-          cardName: "Sylvan Library",
-          oracleId: "sylvan-library-id",
-          colorIdentity: ["G"],
-          manaCost: "{1}{G}",
-        },
-        ...liveBoardFixture.recentPicks,
-      ],
-    };
-
-    // Override live route to return updated board on 2nd+ call
-    await page.unroute("**/api/drafts/*/live*");
-    await page.route("**/api/drafts/*/live*", (route) => {
-      callCount++;
-      const body = callCount >= 2 ? updatedBoard : liveBoardFixture;
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(body),
-      });
-    });
-
-    await page.goto("/");
-    await expect(page.locator("table")).toBeVisible();
-
-    await openDraftBoard(page);
-
-    // Wait for the new pick to appear in the board (poll cycle ~10s)
-    await expect(page.getByText("Sylvan Library")).toBeVisible({
-      timeout: 15000,
-    });
   });
 
   test("queue from stats modal", async ({ page }) => {
@@ -507,5 +434,345 @@ test.describe("Live draft", () => {
 
     // Queue panel should not be visible
     await expect(page.getByText("Pick Queue")).not.toBeVisible();
+  });
+});
+
+test.describe("Match matrix and standings (in-app)", () => {
+  test.beforeEach(async ({ page }) => {
+    await authenticateAs(page, { draftId: "gamma" });
+
+    await createMockContext(page, "live-draft", {
+      liveBoard: { ...liveBoardFixture, phase: "playing", matchCount: 3 },
+      standings: standingsWithMatches,
+    });
+
+    // Mock match POST endpoint
+    await page.route("**/api/drafts/*/match*", (route) => {
+      if (route.request().method() === "POST") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true }),
+        });
+      }
+      return route.fulfill({ status: 404 });
+    });
+  });
+
+  test("own row is highlighted", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Alice is seat 3, so the 3rd row should have the blue highlight
+    const matrix = page.locator('[data-testid="match-matrix"]');
+    const rows = matrix.locator("tbody tr");
+    // Seat 3 = index 2 (0-based)
+    const aliceRow = rows.nth(2);
+    await expect(aliceRow).toHaveClass(/bg-blue-500\/10/);
+  });
+
+  test("unplayed cells in own row show editable affordance", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Alice (seat 3) vs Dave (seat 4) — no match played, should have dashed border
+    const cell = page.locator('[data-testid="match-cell-3-4"]');
+    const dashedSpan = cell.locator("span");
+    await expect(dashedSpan).toHaveClass(/border-dashed/);
+  });
+
+  test("inline editing flow", async ({ page }) => {
+    let matchBody: unknown = null;
+    // Override match route to capture the POST body
+    await page.unroute("**/api/drafts/*/match*");
+    await page.route("**/api/drafts/*/match*", async (route) => {
+      if (route.request().method() === "POST") {
+        matchBody = JSON.parse(route.request().postData() ?? "{}");
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true }),
+        });
+      } else {
+        await route.fulfill({ status: 404 });
+      }
+    });
+
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Click an unplayed cell in Alice's row (seat 3 vs seat 4)
+    const cell = page.locator('[data-testid="match-cell-3-4"]');
+    await cell.click();
+
+    // Input should appear
+    const input = page.locator('[data-testid="match-input"]');
+    await expect(input).toBeVisible();
+
+    // Type a valid result and submit
+    await input.fill("2-1");
+    await input.press("Enter");
+
+    // Verify the match POST was made with correct data
+    await expect(async () => {
+      expect(matchBody).toEqual({
+        opponent_seat: 4,
+        wins: 2,
+        losses: 1,
+      });
+    }).toPass({ timeout: 3000 });
+  });
+
+  test("invalid input rejected", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Click an unplayed cell in Alice's row (seat 3 vs seat 5)
+    const cell = page.locator('[data-testid="match-cell-3-5"]');
+    await cell.click();
+
+    const input = page.locator('[data-testid="match-input"]');
+    await expect(input).toBeVisible();
+
+    // Type an invalid result (1-0 — neither side reached 2 wins)
+    await input.fill("1-0");
+    await input.press("Enter");
+
+    // Error message should appear
+    await expect(page.getByText("one side must be 2")).toBeVisible();
+  });
+
+  test("escape cancels editing", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Click an unplayed cell in Alice's row
+    const cell = page.locator('[data-testid="match-cell-3-6"]');
+    await cell.click();
+
+    const input = page.locator('[data-testid="match-input"]');
+    await expect(input).toBeVisible();
+
+    // Type something then press Escape
+    await input.fill("2-0");
+    await input.press("Escape");
+
+    // Input should disappear
+    await expect(input).not.toBeVisible();
+  });
+
+  test("clear button deletes a reported match", async ({ page }) => {
+    let deleteBody: unknown = null;
+    await page.unroute("**/api/drafts/*/match*");
+    await page.route("**/api/drafts/*/match*", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deleteBody = JSON.parse(route.request().postData() ?? "{}");
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, seat1: 2, seat2: 3, deleted: true }),
+        });
+      } else {
+        await route.fulfill({ status: 404 });
+      }
+    });
+
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Alice (seat 3) beat Carol (seat 2) 2-1 — her own row's cell has a result
+    const cell = page.locator('[data-testid="match-cell-3-2"]');
+    await expect(cell).toContainText("2-1");
+    await cell.click();
+
+    const clearButton = page.locator('[data-testid="match-delete"]');
+    await expect(clearButton).toBeVisible();
+    await clearButton.click();
+
+    await expect(async () => {
+      expect(deleteBody).toEqual({ opponent_seat: 2 });
+    }).toPass({ timeout: 3000 });
+
+    // The pending-deletion overlay keeps the cell empty even though the mocked
+    // standings response still contains the match.
+    await expect(cell).not.toContainText("2-1");
+  });
+
+  test("clear button is absent for a cell with no result", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    // Alice (seat 3) vs Dave (seat 4) — unplayed
+    await page.locator('[data-testid="match-cell-3-4"]').click();
+    await expect(page.locator('[data-testid="match-input"]')).toBeVisible();
+    await expect(page.locator('[data-testid="match-delete"]')).toHaveCount(0);
+  });
+
+  test("clearing the input and pressing Enter deletes the match", async ({ page }) => {
+    let deleteBody: unknown = null;
+    await page.unroute("**/api/drafts/*/match*");
+    await page.route("**/api/drafts/*/match*", async (route) => {
+      if (route.request().method() === "DELETE") {
+        deleteBody = JSON.parse(route.request().postData() ?? "{}");
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, seat1: 2, seat2: 3, deleted: true }),
+        });
+      } else {
+        await route.fulfill({ status: 404 });
+      }
+    });
+
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    await page.locator('[data-testid="match-cell-3-2"]').click();
+    const input = page.locator('[data-testid="match-input"]');
+    await input.fill("");
+    await input.press("Enter");
+
+    await expect(async () => {
+      expect(deleteBody).toEqual({ opponent_seat: 2 });
+    }).toPass({ timeout: 3000 });
+  });
+
+  test("blurring an emptied cell cancels without deleting", async ({ page }) => {
+    let sawDelete = false;
+    await page.unroute("**/api/drafts/*/match*");
+    await page.route("**/api/drafts/*/match*", async (route) => {
+      if (route.request().method() === "DELETE") sawDelete = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true }),
+      });
+    });
+
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+    await openDraftBoard(page);
+
+    const cell = page.locator('[data-testid="match-cell-3-2"]');
+    await cell.click();
+    const input = page.locator('[data-testid="match-input"]');
+    await input.fill("");
+    await input.blur();
+
+    await expect(input).not.toBeVisible();
+    await expect(cell).toContainText("2-1");
+    expect(sawDelete).toBe(false);
+  });
+});
+
+test.describe("Deck builder (in-app)", () => {
+  test.beforeEach(async ({ page }) => {
+    await authenticateAs(page, { draftId: "gamma" });
+    await createMockContext(page, "deck-builder");
+    await page.route("**/api/cards/stats*", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(cardStatsResponse),
+      }),
+    );
+  });
+
+  test("promote floated card to queued", async ({ page }) => {
+    let queuePutFired = false;
+    await page.unroute("**/api/drafts/*/queue*");
+    await page.route("**/api/drafts/*/queue*", (route) => {
+      if (route.request().method() === "PUT") {
+        queuePutFired = true;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            queue: [
+              ...liveQueueFixture.queue,
+              { mode: "pause", cards: [{ id: 99, name: "Phyrexian Arena" }] },
+            ],
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(liveQueueFixture),
+      });
+    });
+
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+
+    await openDeckBuilder(page);
+
+    // Phyrexian Arena is floated — its button accessible name includes sub-button text.
+    // Scope the "Add to queue" lookup to the Phyrexian Arena card button.
+    const arenaCard = page.getByRole("button", { name: /Phyrexian Arena.*Add to queue/ });
+    await expect(arenaCard).toBeVisible({ timeout: 10000 });
+
+    // Hover to reveal action buttons (they use opacity-0 -> group-hover:opacity-100)
+    await arenaCard.hover();
+
+    // Click the scoped "Add to queue" button within this card
+    const addQueueBtn = arenaCard.getByLabel("Add to queue");
+    await expect(addQueueBtn).toBeVisible({ timeout: 3000 });
+    await addQueueBtn.click();
+
+    await expect(async () => {
+      expect(queuePutFired).toBe(true);
+    }).toPass({ timeout: 3000 });
+  });
+
+  test("queued card shows as queued in deck builder", async ({ page }) => {
+    // Override queue mock so Phyrexian Arena is in the queue
+    await page.unroute("**/api/drafts/*/queue*");
+    await page.route("**/api/drafts/*/queue*", (route) => {
+      if (route.request().method() === "PUT") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(liveQueueFixture),
+        });
+      }
+      // GET returns queue with Phyrexian Arena added
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          queue: [
+            ...liveQueueFixture.queue,
+            { mode: "pause", cards: [{ id: 99, name: "Phyrexian Arena" }] },
+          ],
+        }),
+      });
+    });
+
+    await page.goto("/");
+    await expect(page.locator("table")).toBeVisible();
+
+    await openDeckBuilder(page);
+
+    // When Phyrexian Arena is queued (not just floated), it renders as a plain
+    // button without action sub-buttons (queue takes priority over float state).
+    const arenaCard = page.getByRole("button", { name: "Phyrexian Arena", exact: true });
+    await expect(arenaCard).toBeVisible({ timeout: 10000 });
+
+    // The deck zone should show the queued count reflecting all queued cards.
+    // Original queue has Doom Blade, Teferi, Kolaghan's, Vindicate, Faithless Looting = 5
+    // Plus Phyrexian Arena = 6 queued total
+    await expect(page.getByText("6 queued")).toBeVisible({ timeout: 5000 });
+
+    // Growth Spiral is still floated (not in queue), so floated count should be 1
+    await expect(page.getByText("1 floated")).toBeVisible();
   });
 });

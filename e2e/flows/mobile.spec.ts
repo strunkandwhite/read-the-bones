@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createMockContext } from "../helpers/mock-api";
 import { authenticateAs } from "../helpers/auth";
+import { rememberSelection } from "../helpers/selection";
 import { openCardStatsModal } from "../helpers/assertions";
 import { scrollCardTable, getVisibleCardNames } from "../helpers/card-table";
 
@@ -33,8 +34,8 @@ const cardStatsResponse = {
 // the clipping bug — it covers the priority flow's reachability only.
 test.describe("Mobile priority flow", () => {
   test.beforeEach(async ({ page }) => {
-    await authenticateAs(page, { draftId: "gamma" });
-    await createMockContext(page, "live-draft");
+    await rememberSelection(page, { draftId: "gamma", seat: 3 });
+    await createMockContext(page, "sheet-draft");
     await page.route("**/api/cards/stats*", (route) =>
       route.fulfill({
         status: 200,
@@ -70,6 +71,33 @@ test.describe("Mobile priority flow", () => {
     expect(box).not.toBeNull();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+  });
+
+  test("the Add to Deck Builder button is reachable and tappable", async ({ page }) => {
+    await page.goto("/");
+    await openCardStatsModal(page, "Sylvan Library");
+
+    const add = page.getByRole("button", { name: "Add to Deck Builder" });
+    await expect(add).toBeVisible();
+
+    // Actionability includes a hit-target test: fails if
+    // anything overlays the button at its tap point.
+    await add.click({ trial: true });
+  });
+});
+
+// The in-app pick button needs a signed-in seat on a live draft.
+test.describe("Mobile priority flow (in-app)", () => {
+  test.beforeEach(async ({ page }) => {
+    await authenticateAs(page, { draftId: "gamma" });
+    await createMockContext(page, "live-draft");
+    await page.route("**/api/cards/stats*", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(cardStatsResponse),
+      }),
+    );
   });
 
   test("the hold-to-pick button is reachable and tappable", async ({ page }) => {

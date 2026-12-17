@@ -20,7 +20,7 @@ test.describe("Spectator (unauthenticated)", () => {
     await page.addInitScript(() => {
       localStorage.setItem("hideTaken", "false");
     });
-    await createMockContext(page, "spectator");
+    await createMockContext(page, "sheet-draft");
   });
 
   test("seat picks are highlighted in the card table", async ({ page }) => {
@@ -58,26 +58,6 @@ test.describe("Spectator (unauthenticated)", () => {
   });
 
   test("seat deck in deck builder shows picked cards", async ({ page }) => {
-    // Mock deck-state to return empty (spectator has no saved deck state)
-    await page.route("**/api/drafts/*/deck-state*", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          draftId: "gamma",
-          seat: 1,
-          zones: { deck: {}, sideboard: { sb: [] } },
-          basicLands: {
-            Plains: 0,
-            Island: 0,
-            Swamp: 0,
-            Mountain: 0,
-            Forest: 0,
-          },
-        }),
-      }),
-    );
-
     await page.goto("/");
     await expect(page.locator("table")).toBeVisible();
 

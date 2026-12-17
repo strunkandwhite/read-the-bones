@@ -11,7 +11,7 @@ import liveBoardFixture from "../fixtures/live-board.json" with { type: "json" }
 
 test.describe("Sheet-draft deck builder (local mode)", () => {
   test.beforeEach(async ({ page }) => {
-    // No authenticateAs — sheet drafts have no seat tokens.
+    // Sheet drafts have no seat tokens, so nothing here signs in.
     await page.addInitScript(() => {
       localStorage.setItem("hideTaken", "false");
     });

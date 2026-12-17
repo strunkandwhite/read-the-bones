@@ -15,7 +15,6 @@ export type Scenario =
   | "browse"
   | "live-draft"
   | "deck-builder"
-  | "spectator"
   | "shared-deck"
   | "sheet-draft";
 
@@ -24,6 +23,7 @@ export type MockOverrides = {
   draftStats?: object;
   syncStatus?: object;
   liveBoard?: object;
+  standings?: object;
   liveMe?: object;
   liveQueue?: object;
   liveFloats?: object;
@@ -59,7 +59,6 @@ export async function createMockContext(
   const hasLiveBoard = [
     "live-draft",
     "deck-builder",
-    "spectator",
     "sheet-draft",
   ].includes(scenario);
   const boardData = (overrides.liveBoard ?? liveBoardFixture) as {
@@ -120,7 +119,7 @@ export async function createMockContext(
   );
 
   // Live draft routes
-  if (["live-draft", "deck-builder", "spectator", "sheet-draft"].includes(scenario)) {
+  if (["live-draft", "deck-builder", "sheet-draft"].includes(scenario)) {
     const liveBoardBody = {
       ...liveBoardFixture,
       ...(scenario === "sheet-draft" ? { isSheetDraft: true } : {}),
@@ -261,7 +260,7 @@ export async function createMockContext(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ standings: [] }),
+      body: JSON.stringify(overrides.standings ?? { standings: [] }),
     }),
   );
 }

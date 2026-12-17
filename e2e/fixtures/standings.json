@@ -1,0 +1,114 @@
+{
+  "standings": [
+    {
+      "seat": 1,
+      "matchWins": 2,
+      "matchLosses": 1,
+      "gameWins": 5,
+      "gameLosses": 3,
+      "omwPct": 0.5,
+      "ogwPct": 0.45
+    },
+    {
+      "seat": 3,
+      "matchWins": 1,
+      "matchLosses": 1,
+      "gameWins": 3,
+      "gameLosses": 3,
+      "omwPct": 0.6,
+      "ogwPct": 0.5
+    },
+    {
+      "seat": 2,
+      "matchWins": 0,
+      "matchLosses": 1,
+      "gameWins": 1,
+      "gameLosses": 2,
+      "omwPct": 0.333,
+      "ogwPct": 0.333
+    },
+    {
+      "seat": 4,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    },
+    {
+      "seat": 5,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    },
+    {
+      "seat": 6,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    },
+    {
+      "seat": 7,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    },
+    {
+      "seat": 8,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    },
+    {
+      "seat": 9,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    },
+    {
+      "seat": 10,
+      "matchWins": 0,
+      "matchLosses": 0,
+      "gameWins": 0,
+      "gameLosses": 0,
+      "omwPct": null,
+      "ogwPct": null
+    }
+  ],
+  "matches": [
+    {
+      "seat1": 1,
+      "seat2": 3,
+      "seat1Wins": 2,
+      "seat2Wins": 1
+    },
+    {
+      "seat1": 1,
+      "seat2": 2,
+      "seat1Wins": 0,
+      "seat2Wins": 2
+    },
+    {
+      "seat1": 2,
+      "seat2": 3,
+      "seat1Wins": 1,
+      "seat2Wins": 2
+    }
+  ]
+}

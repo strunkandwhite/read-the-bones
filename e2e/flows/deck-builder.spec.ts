@@ -1,13 +1,34 @@
 import { test, expect } from "@playwright/test";
 import { createMockContext } from "../helpers/mock-api";
-import { authenticateAs } from "../helpers/auth";
+import { rememberSelection } from "../helpers/selection";
 import { openDeckBuilder } from "../helpers/assertions";
-import liveQueueFixture from "../fixtures/live-queue.json" with { type: "json" };
+import deckStateFixture from "../fixtures/deck-state.json" with { type: "json" };
+import liveFloatsFixture from "../fixtures/live-floats.json" with { type: "json" };
+
+const DECK_STATE_KEY = "localDeckState:gamma:3";
+const FLOATS_KEY = "localFloats:gamma:3";
 
 test.describe("Deck builder", () => {
   test.beforeEach(async ({ page }) => {
-    await authenticateAs(page, { draftId: "gamma" });
-    await createMockContext(page, "deck-builder");
+    await rememberSelection(page, { draftId: "gamma", seat: 3 });
+    // Seed only a fresh profile, so an edit made in the test survives a reload.
+    await page.addInitScript(
+      ({ deckStateKey, floatsKey, deckState, floats }) => {
+        if (localStorage.getItem(deckStateKey) === null) {
+          localStorage.setItem(deckStateKey, JSON.stringify(deckState));
+        }
+        if (localStorage.getItem(floatsKey) === null) {
+          localStorage.setItem(floatsKey, JSON.stringify(floats));
+        }
+      },
+      {
+        deckStateKey: DECK_STATE_KEY,
+        floatsKey: FLOATS_KEY,
+        deckState: deckStateFixture,
+        floats: liveFloatsFixture.cards,
+      },
+    );
+    await createMockContext(page, "sheet-draft");
 
     // Mock card stats endpoint
     await page.route("**/api/cards/stats*", (route) =>
@@ -46,7 +67,7 @@ test.describe("Deck builder", () => {
 
     // Wait for the deck builder panel to render with cards.
     // Picked cards: Brainstorm, Cryptic Command (seat 3's picks from board)
-    // Floated cards: Phyrexian Arena, Growth Spiral (from live-floats fixture)
+    // Added cards: Phyrexian Arena, Growth Spiral (from localFloats)
     // Cards render as <img alt="name"> inside a role="button" wrapper when imageUri
     // is present; getByRole("button") is the correct selector here.
     await expect(page.getByRole("button", { name: "Brainstorm" }).first()).toBeVisible({ timeout: 10000 });
@@ -64,33 +85,6 @@ test.describe("Deck builder", () => {
     // Wait for deck to load — Brainstorm should appear in the deck builder as a button
     const brainstormBtn = page.getByRole("button", { name: "Brainstorm", exact: true });
     await expect(brainstormBtn).toBeVisible({ timeout: 10000 });
-
-    // Track deck-state PUT to verify the move was persisted
-    let deckStatePutFired = false;
-    await page.unroute("**/api/drafts/*/deck-state*");
-    await page.route("**/api/drafts/*/deck-state*", (route) => {
-      if (route.request().method() === "PUT") {
-        deckStatePutFired = true;
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ok: true }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          draftId: "gamma",
-          seat: 3,
-          zones: {
-            deck: { "mv-0-1": [], "mv-2": ["Growth Spiral"], "mv-3": ["Phyrexian Arena"], "mv-4": ["Cryptic Command"], "mv-5": [], "mv-6+": [], lands: [] },
-            sideboard: { "mv-0-1": ["Brainstorm"], "mv-2": [], "mv-3": [], "mv-4": [], "mv-5": [], "mv-6+": [], lands: [] },
-          },
-          basicLands: { Plains: 0, Island: 8, Swamp: 0, Mountain: 0, Forest: 0 },
-        }),
-      });
-    });
 
     // Drag Brainstorm from deck to the sideboard zone using pointer events.
     // dnd-kit uses PointerSensor with activationConstraint distance: 5.
@@ -124,100 +118,13 @@ test.describe("Deck builder", () => {
     );
     await page.mouse.up();
 
-    // Verify the deck state save was triggered (meaning the move happened)
+    // The move is saved to the browser: Brainstorm is now in the sideboard.
     await expect(async () => {
-      expect(deckStatePutFired).toBe(true);
+      const stored = await page.evaluate((key) => localStorage.getItem(key), DECK_STATE_KEY);
+      const saved = JSON.parse(stored ?? "{}");
+      const sideboardCards = Object.values<string[]>(saved.zones?.sideboard ?? {}).flat();
+      expect(sideboardCards).toContain("Brainstorm");
     }).toPass({ timeout: 8000 });
-  });
-
-  test("promote floated card to queued", async ({ page }) => {
-    let queuePutFired = false;
-    await page.unroute("**/api/drafts/*/queue*");
-    await page.route("**/api/drafts/*/queue*", (route) => {
-      if (route.request().method() === "PUT") {
-        queuePutFired = true;
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            queue: [
-              ...liveQueueFixture.queue,
-              { mode: "pause", cards: [{ id: 99, name: "Phyrexian Arena" }] },
-            ],
-          }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(liveQueueFixture),
-      });
-    });
-
-    await page.goto("/");
-    await expect(page.locator("table")).toBeVisible();
-
-    await openDeckBuilder(page);
-
-    // Phyrexian Arena is floated — its button accessible name includes sub-button text.
-    // Scope the "Add to queue" lookup to the Phyrexian Arena card button.
-    const arenaCard = page.getByRole("button", { name: /Phyrexian Arena.*Add to queue/ });
-    await expect(arenaCard).toBeVisible({ timeout: 10000 });
-
-    // Hover to reveal action buttons (they use opacity-0 -> group-hover:opacity-100)
-    await arenaCard.hover();
-
-    // Click the scoped "Add to queue" button within this card
-    const addQueueBtn = arenaCard.getByLabel("Add to queue");
-    await expect(addQueueBtn).toBeVisible({ timeout: 3000 });
-    await addQueueBtn.click();
-
-    await expect(async () => {
-      expect(queuePutFired).toBe(true);
-    }).toPass({ timeout: 3000 });
-  });
-
-  test("queued card shows as queued in deck builder", async ({ page }) => {
-    // Override queue mock so Phyrexian Arena is in the queue
-    await page.unroute("**/api/drafts/*/queue*");
-    await page.route("**/api/drafts/*/queue*", (route) => {
-      if (route.request().method() === "PUT") {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(liveQueueFixture),
-        });
-      }
-      // GET returns queue with Phyrexian Arena added
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          queue: [
-            ...liveQueueFixture.queue,
-            { mode: "pause", cards: [{ id: 99, name: "Phyrexian Arena" }] },
-          ],
-        }),
-      });
-    });
-
-    await page.goto("/");
-    await expect(page.locator("table")).toBeVisible();
-
-    await openDeckBuilder(page);
-
-    // When Phyrexian Arena is queued (not just floated), it renders as a plain
-    // button without action sub-buttons (queue takes priority over float state).
-    const arenaCard = page.getByRole("button", { name: "Phyrexian Arena", exact: true });
-    await expect(arenaCard).toBeVisible({ timeout: 10000 });
-
-    // The deck zone should show the queued count reflecting all queued cards.
-    // Original queue has Doom Blade, Teferi, Kolaghan's, Vindicate, Faithless Looting = 5
-    // Plus Phyrexian Arena = 6 queued total
-    await expect(page.getByText("6 queued")).toBeVisible({ timeout: 5000 });
-
-    // Growth Spiral is still floated (not in queue), so floated count should be 1
-    await expect(page.getByText("1 floated")).toBeVisible();
   });
 
   test("add basic lands", async ({ page }) => {
@@ -309,32 +216,6 @@ test.describe("Deck builder", () => {
   });
 
   test("save persistence", async ({ page }) => {
-    let deckStatePutFired = false;
-    await page.unroute("**/api/drafts/*/deck-state*");
-    await page.route("**/api/drafts/*/deck-state*", (route) => {
-      if (route.request().method() === "PUT") {
-        deckStatePutFired = true;
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ok: true }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          draftId: "gamma",
-          seat: 3,
-          zones: {
-            deck: { "mv-0-1": ["Brainstorm"], "mv-2": ["Growth Spiral"], "mv-3": ["Phyrexian Arena"], "mv-4": ["Cryptic Command"], "mv-5": [], "mv-6+": [], lands: [] },
-            sideboard: { "mv-0-1": [], "mv-2": [], "mv-3": [], "mv-4": [], "mv-5": [], "mv-6+": [], lands: [] },
-          },
-          basicLands: { Plains: 0, Island: 8, Swamp: 0, Mountain: 0, Forest: 0 },
-        }),
-      });
-    });
-
     await page.goto("/");
     await expect(page.locator("table")).toBeVisible();
 
@@ -345,9 +226,19 @@ test.describe("Deck builder", () => {
     // Modify the deck — clear it to trigger a save
     await page.getByRole("button", { name: "Clear Deck" }).click();
 
-    // Verify PUT to deck-state fires
+    // The edit is written to the browser's saved state for this seat.
     await expect(async () => {
-      expect(deckStatePutFired).toBe(true);
+      const stored = await page.evaluate((key) => localStorage.getItem(key), DECK_STATE_KEY);
+      const saved = JSON.parse(stored ?? "{}");
+      const deckCards = Object.values<string[]>(saved.zones?.deck ?? {}).flat();
+      expect(deckCards).toEqual([]);
     }).toPass({ timeout: 8000 });
+
+    // After a reload the cleared deck is still what's on screen (the deck
+    // builder reopens itself, as it was left open).
+    await page.reload();
+    await expect(page.locator("table")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear Deck" })).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("text=/^Deck$/").locator("..").getByText("0").first()).toBeVisible({ timeout: 5000 });
   });
 });
