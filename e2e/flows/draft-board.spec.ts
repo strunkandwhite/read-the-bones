@@ -89,12 +89,30 @@ test.describe("Draft board", () => {
     const board = openBoard(page);
     await expect(board.getByText("Sol Ring").first()).toBeVisible();
 
-    // Before the update the board has no Sylvan Library pick.
+    // The next pick is the one cell drawn with a dashed border. Rounds 1-3 are
+    // single-pick rounds, so round N is body row N, and column 0 holds the row
+    // number, so seat S is cell S.
+    const grid = board.locator("table").first();
+    const nextPickCells = grid.locator('td[style*="dashed"]');
+    const cellAt = (round: number, seat: number) =>
+      grid.locator("tbody tr").nth(round - 1).locator("td").nth(seat);
+    await expect(grid.locator("thead th").nth(3)).toHaveText("Alice");
+    await expect(grid.locator("thead th").nth(4)).toHaveText("Dave");
+
+    // Before the update the board has no Sylvan Library pick, and pick 23
+    // (round 3, seat 3) is next.
     await expect(board.getByText("Sylvan Library")).toHaveCount(0);
+    await expect(nextPickCells).toHaveCount(1);
+    await expect(cellAt(3, 3)).toHaveAttribute("style", /dashed/);
 
     // Wait for the new pick to appear in the board (poll cycle ~10s)
     await expect(board.getByText("Sylvan Library")).toBeVisible({
       timeout: 15000,
     });
+
+    // The highlight moves on to pick 24: round 3, seat 4.
+    await expect(nextPickCells).toHaveCount(1);
+    await expect(cellAt(3, 4)).toHaveAttribute("style", /dashed/);
+    await expect(cellAt(3, 3)).toContainText("Sylvan Library");
   });
 });

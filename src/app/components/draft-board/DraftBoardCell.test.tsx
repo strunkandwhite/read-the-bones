@@ -93,4 +93,24 @@ describe("DraftBoardCell", () => {
     expect(screen.getByText("Lightning Bolt")).toBeTruthy();
     expect(screen.queryByText("[REDACTED]")).toBeNull();
   });
+
+  // --- Next-pick highlight -------------------------------------------------
+
+  it("draws the next-pick cell with a pulsing 2px dashed border", () => {
+    const { container } = render(<DraftBoardCell cardName={null} colorIdentity={[]} isActive />);
+    const cell = container.querySelector("td")!;
+    expect(cell.style.borderStyle).toBe("dashed");
+    expect(cell.style.borderWidth).toBe("2px");
+    expect(cell.style.animation).toContain("pulse-border");
+  });
+
+  it("draws an ordinary cell with a plain solid border and no animation", () => {
+    const { container } = render(
+      <DraftBoardCell cardName="Lightning Bolt" colorIdentity={["R"]} />
+    );
+    const cell = container.querySelector("td")!;
+    expect(cell.style.borderStyle).toBe("solid");
+    expect(cell.style.borderWidth).toBe("1px");
+    expect(cell.style.animation).not.toContain("pulse-border");
+  });
 });

@@ -62,7 +62,7 @@ export function CardStatsModal() {
   // seat) so this result updates reactively without a hand-mirrored dep list.
   const cardStatus: CardStatus = useCardStatus(selectedCard ?? null);
 
-  // Disable buttons briefly after any action to prevent double-clicks.
+  // Disable the button briefly after any action to prevent double-clicks.
   // Re-enables after the server confirms (cardStatus changes) or 600ms, whichever is later.
   const [actionPending, setActionPending] = useState(false);
   const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

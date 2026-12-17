@@ -256,7 +256,7 @@ describe("CardStatsModal", () => {
       expect(removeFloat).toHaveBeenCalledWith("Lightning Bolt");
     });
 
-    it("shows no action button for a card the seat already picked, even with copies left", async () => {
+    it("shows no action button for a card the seat already picked", async () => {
       await setupWithActions("picked");
       render(<CardStatsModal />);
 
