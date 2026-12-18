@@ -99,8 +99,9 @@ goes.
 - On phones the Deck Builder button filters the table to the selected seat's
   cards. Today it does nothing unless signed in, because the filter tested for a
   token.
-- Adding a card is no longer offered while a shared deck is on screen. Today the
-  button appears there and overwrites the viewer's stored cards for that seat.
+- Adding or removing a card is not offered while a shared deck, or a deck opened
+  from the season view, is on screen. Today the button appears with a shared deck
+  and overwrites the viewer's stored cards for that seat.
 - Changing seat while viewing a shared deck shows that seat's deck. Today the
   snapshot stays up under the new seat's name. Closing the shared deck also returns
   to the own deck; today the snapshot stays until the draft changes.
