@@ -1,5 +1,5 @@
 /**
- * TypeScript types matching the Turso database tables.
+ * TypeScript types for Turso database tables, covering only the columns the app uses.
  * These types represent row data as returned from SQL queries.
  */
 

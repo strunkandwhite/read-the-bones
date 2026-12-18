@@ -51,11 +51,11 @@ pnpm precommit   # Run all checks: typecheck, lint, knip, tests, e2e
 Every draft is run in a Google Sheet built from the Lucky Paper rotisserie template and synced into Turso:
 
 1. Create a draft record: `pnpm draft:create --name "Draft Name" --date 2026-01-15 --sheet-id <google-sheet-id>`
-2. Sync data: `pnpm sync <draft-name>` (fetches pool, picks, and matches from Google Sheets into Turso). This first sync is required: a new draft starts in `setup`, and the every-minute cron sync only picks it up once this has moved it to `drafting`.
+2. Sync data: `pnpm sync <draft-id>` fetches pool, picks, and matches from Google Sheets into Turso. The id is the one `draft:create` prints: the name lowercased, with each run of characters other than a-z and 0-9 turned into one `-`. This first sync is required: a new draft starts in `setup`, and the every-minute cron sync only picks it up once this has moved it to `drafting`.
 3. Redeploy with `vercel --prod`. The main page is prerendered at build time, so a new draft is not visible on the deployed site until then.
 4. Optionally add decklists: `data/decklists.txt` is an inbox, not an archive; it holds sealeddeck.tech URLs that have not been ingested yet, grouped by draft name. Add URLs under a draft-name heading, run `pnpm decklists --dry-run`, read the report, then run `pnpm decklists` to apply it. Once a submission is stored, remove its URL from the file. Follow up with `pnpm decklists:integrity` to check every stored decklist against its seat's picks.
 
-While the draft is in progress the cron sync keeps picks and match results current. Run `pnpm sync <draft-name>` for an on-demand full sync, which also picks up pool changes. Use `pnpm draft:reset <draft-name>` followed by `pnpm sync <draft-name>` to force a full reimport.
+While the draft is in progress the cron sync keeps picks and match results current. Run `pnpm sync <draft-id>` for an on-demand full sync, which also picks up pool changes. Use `pnpm draft:reset <draft-id>` followed by `pnpm sync <draft-id>` to force a full reimport.
 
 ## REST API
 
@@ -90,7 +90,7 @@ A player can opt out of having their card choices recorded. Create a `.opt-outs.
 ["Player Name", "Another Player"]
 ```
 
-Names are matched case-insensitively against the drafter names on the sheet. When you run `pnpm sync`, matching seats are recorded in `privacy_opt_outs`, and from then on **their picks and deck lists are never written to the database at all** — not hidden at read time, but absent. Every sync of a draft still in the sync window also deletes any such rows that predate the opt-out. Completed drafts have left that window, so add a name before the drafts it applies to complete; naming a seat afterwards requires re-syncing those drafts individually with `pnpm sync <draft-name>`.
+Names are matched case-insensitively against the drafter names on the sheet. When you run `pnpm sync`, matching seats are recorded in `privacy_opt_outs`, and from then on **their picks and deck lists are never written to the database at all** — not hidden at read time, but absent. Every sync of a draft still in the sync window also deletes any such rows that predate the opt-out. Completed drafts have left that window, so add a name before the drafts it applies to complete; naming a seat afterwards requires re-syncing those drafts individually with `pnpm sync <draft-id>`.
 
 Precisely what this does and does not cover:
 
