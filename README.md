@@ -55,7 +55,7 @@ Every draft is run in a Google Sheet built from the Lucky Paper rotisserie templ
 3. Redeploy with `vercel --prod`. The main page is prerendered at build time, so a new draft is not visible on the deployed site until then.
 4. Optionally add decklists: `data/decklists.txt` is an inbox, not an archive; it holds sealeddeck.tech URLs that have not been ingested yet, grouped by draft name. Add URLs under a draft-name heading, run `pnpm decklists --dry-run`, read the report, then run `pnpm decklists` to apply it. Once a submission is stored, remove its URL from the file. Follow up with `pnpm decklists:integrity` to check every stored decklist against its seat's picks.
 
-While the draft is in progress the cron sync keeps picks and match results current. Run `pnpm sync <draft-id>` for an on-demand full sync, which also picks up pool changes. Use `pnpm draft:reset <draft-id>` followed by `pnpm sync <draft-id>` to force a full reimport.
+While the draft is in progress the cron sync keeps picks and match results current. Run `pnpm sync <draft-id>` for an on-demand full sync, which also picks up pool changes. Use `pnpm draft:reset <draft-id>` followed by `pnpm sync <draft-id>` to force a full reimport. This works only for a draft with a sheet: reset a draft without one and its picks and match results are lost for good.
 
 ## REST API
 

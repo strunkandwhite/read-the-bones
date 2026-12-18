@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useCallback, useState, useRef } from "react";
+import { useEffect, useMemo, useCallback, useState } from "react";
 import { useCardStore } from "@/app/stores/cardStore";
 import { useDraftStore } from "@/app/stores/draftStore";
 import { useDeckStore } from "@/app/stores/deckStore";
@@ -18,9 +18,9 @@ import { ciMarginPct } from "@/core/wilsonInterval";
 import { cardNameKey } from "@/core/cardNames";
 import type { PartnerEntry } from "@/core/partners";
 
-// Minimum duration (ms) to show the disabled state after an add or remove,
-// so the UI change is perceptible even though the change itself is instant.
-const ACTION_PENDING_MIN_MS = 600;
+// How long the button stays disabled after an add or remove. The change is
+// instant and swaps the button, so a double click would otherwise undo it.
+const ACTION_PENDING_MS = 600;
 
 export function CardStatsModal() {
   // Card store
@@ -59,48 +59,25 @@ export function CardStatsModal() {
   // so this result updates reactively without a hand-mirrored dep list.
   const cardStatus: CardStatus = useCardStatus(selectedCard ?? null);
 
-  // Disable the button briefly after any action to prevent double-clicks.
-  // Re-enables after cardStatus changes or 600ms, whichever is later.
-  const [actionPending, setActionPending] = useState(false);
-  const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const minimumElapsedRef = useRef(false);
-
-  // When cardStatus changes AND minimum time has elapsed, re-enable.
+  // The card just added or removed, while its button is disabled.
+  const [pendingCard, setPendingCard] = useState<string | null>(null);
   useEffect(() => {
-    if (actionPending && minimumElapsedRef.current) {
-      setActionPending(false);
-      minimumElapsedRef.current = false;
-    }
-  }, [cardStatus]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    setActionPending(false); // eslint-disable-line react-hooks/set-state-in-effect -- resetting UI state when selected card changes
-    minimumElapsedRef.current = false;
-    if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
-  }, [selectedCard]);
-
-  const startAction = useCallback(() => {
-    setActionPending(true);
-    minimumElapsedRef.current = false;
-    if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
-    actionTimerRef.current = setTimeout(() => {
-      minimumElapsedRef.current = true;
-      // If cardStatus already changed while we were waiting, re-enable now
-      setActionPending(false);
-    }, ACTION_PENDING_MIN_MS);
-  }, []);
+    if (pendingCard === null) return;
+    const timer = setTimeout(() => setPendingCard(null), ACTION_PENDING_MS);
+    return () => clearTimeout(timer);
+  }, [pendingCard]);
 
   const handleFloat = useCallback(() => {
     if (!selectedCard) return;
-    startAction();
+    setPendingCard(selectedCard);
     addFloat(selectedCard);
-  }, [selectedCard, addFloat, startAction]);
+  }, [selectedCard, addFloat]);
 
   const handleUnfloat = useCallback(() => {
     if (!selectedCard) return;
-    startAction();
+    setPendingCard(selectedCard);
     removeFloat(selectedCard);
-  }, [selectedCard, removeFloat, startAction]);
+  }, [selectedCard, removeFloat]);
 
   // Escape key handler
   useEffect(() => {
@@ -150,7 +127,7 @@ export function CardStatsModal() {
               <div className="mt-3 flex flex-col gap-2">
                 <FloatButton
                   isFloated={cardStatus === "floated"}
-                  disabled={actionPending}
+                  disabled={pendingCard === selectedCard}
                   onFloat={handleFloat}
                   onUnfloat={handleUnfloat}
                 />

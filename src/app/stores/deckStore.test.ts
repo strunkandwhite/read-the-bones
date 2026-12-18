@@ -6,7 +6,7 @@ import { useDraftStore, _resetPollingState } from "./draftStore";
 import type { BoardData } from "./draftStore";
 import { _resetSearchState, useCardStore, EMPTY_CARD_DATA, EMPTY_DRAFT_STATS } from "./cardStore";
 import { createEmptyDeckState } from "@/core/deckBuilder";
-import type { DeckAction } from "@/core/deckBuilder";
+import type { DeckEdit } from "@/core/deckBuilder";
 import type { CardStatsResponse } from "@/core/getCards";
 import type { DeckState, ScryCard } from "@/core/types";
 
@@ -363,6 +363,18 @@ describe("deckStore — edits", () => {
     });
     expect(deck().zones.deck["lands"]).toEqual(["Plains", "Plains"]);
     expect(deck().basicLands.Plains).toBe(2);
+  });
+
+  it("takes only the viewer's own edits, never a rebuild or a row migration", () => {
+    const { editDeck } = useDeckStore.getState();
+    // Checked by the type checker, not run: editDeck saves what it is given.
+    const neverCalled = () => {
+      // @ts-expect-error REBUILD follows the picks
+      editDeck({ type: "REBUILD", canonicalCards: [], scryfallData: new Map() });
+      // @ts-expect-error MIGRATE_ROWS follows card details
+      editDeck({ type: "MIGRATE_ROWS", scryfallData: new Map() });
+    };
+    expect(neverCalled).toBeTypeOf("function");
   });
 
   it("after a load and a rebuild, the user's first edit is saved", async () => {
@@ -1013,7 +1025,7 @@ describe("deckStore — seat changes", () => {
       [3, "Bolt"],
       [4, "Counterspell"],
     ]);
-    const moveToSideboard = (cardName: string, fromColumn: string): DeckAction => ({
+    const moveToSideboard = (cardName: string, fromColumn: string): DeckEdit => ({
       type: "MOVE_CARD",
       cardName,
       fromZone: "deck",

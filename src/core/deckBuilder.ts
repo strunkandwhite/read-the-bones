@@ -249,6 +249,12 @@ export type DeckAction =
       toIndex: number;
     };
 
+/**
+ * The actions a viewer makes. REBUILD and MIGRATE_ROWS follow the picks and
+ * card details instead, and are never the viewer's edit.
+ */
+export type DeckEdit = Exclude<DeckAction, { type: "REBUILD" | "MIGRATE_ROWS" }>;
+
 /** Reducer for deck builder state. */
 export function deckReducer(state: DeckState, action: DeckAction): DeckState {
   switch (action.type) {

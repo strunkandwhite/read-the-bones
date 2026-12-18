@@ -587,10 +587,11 @@ useDraftStore.subscribe(
   (activeDraft) => {
     useDraftStore.getState().stopPolling();
     lastLiveSig = null; // draft switched — never reuse a sig from the previous draft
-    // Drop everything scoped to the draft we just left. Consumers derive taken
-    // cards and the pick matrix from board, added cards wait for it before
-    // being reconciled, and a deck save triggered from stale picks would write
-    // the previous draft's cards to this draft's seat.
+    // Drop everything scoped to the draft we just left. cardStore derives taken
+    // cards and the seat's picks from board, and the pod view its pick matrix,
+    // so a stale board would show the previous draft's picks in this one.
+    // isDeckOnScreen waits for a board, so the deck is not filled until this
+    // draft's arrives.
     useDraftStore.setState({
       board: null,
       draftStatus: null,

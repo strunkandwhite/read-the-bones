@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { useDraftStore } from "./draftStore";
 import { isAwaitingCardDetails, useCardStore } from "./cardStore";
 import { loadDeck, loadFloats, saveDeck, saveFloats } from "./deckStorage";
-import { createEmptyDeckState, deckReducer, type DeckAction } from "@/core/deckBuilder";
+import { createEmptyDeckState, deckReducer, type DeckEdit } from "@/core/deckBuilder";
 import type { DeckState } from "@/core/types";
 
 /**
@@ -22,13 +22,13 @@ interface DeckStoreState {
    */
   floatedCards: string[];
   deckSaveStatus: "idle" | "saved";
-  /** Applies a user edit; in the viewer's own deck it is saved at once. */
-  editDeck: (action: DeckAction) => void;
+  /** Applies a viewer's edit; in the viewer's own deck it is saved at once. */
+  editDeck: (action: DeckEdit) => void;
   addFloat: (cardName: string) => void;
   removeFloat: (cardName: string) => void;
   /** Shows a snapshot from a share link, selecting its draft and seat. */
   enterSharedView: (snapshot: DeckState) => void;
-  /** Shows a seat as drafted, without loading or saving an arrangement. */
+  /** Shows a seat as drafted, never saving an arrangement or remembering the draft or seat. */
   peekSeat: (draftId: string, seat: number) => void;
   /** Closes a peek or a shared deck, showing this draft and seat's own deck. */
   showOwnDeck: (draftId: string | null, seat: number | null) => void;

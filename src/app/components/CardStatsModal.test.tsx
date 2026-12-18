@@ -255,32 +255,46 @@ describe("CardStatsModal", () => {
       expect(screen.queryByRole("button", { name: "Remove from Deck Builder" })).toBeNull();
     });
 
-    it("clicking Add to Deck Builder disables the button (actionPending) for at least ACTION_PENDING_MIN_MS", async () => {
-      vi.useFakeTimers();
-      await setupWithActions();
-      render(<CardStatsModal />);
-
+    describe("after a click", () => {
       const addButton = (): HTMLButtonElement =>
         screen.getByRole("button", { name: "Add to Deck Builder" });
-      const floatBtn = addButton();
-      expect(floatBtn.disabled).toBe(false);
 
-      await act(async () => {
-        fireEvent.click(floatBtn);
-        // Flush promises — actionPending is set synchronously
-        await Promise.resolve();
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      it("disables the button for 600ms, so a double click adds the card once", async () => {
+        const { addFloat } = await setupWithActions();
+        render(<CardStatsModal />);
+        expect(addButton().disabled).toBe(false);
+
+        fireEvent.click(addButton());
+        fireEvent.click(addButton());
+        expect(addFloat).toHaveBeenCalledTimes(1);
+        expect(addButton().disabled).toBe(true);
+
+        act(() => vi.advanceTimersByTime(599));
+        expect(addButton().disabled).toBe(true);
+        act(() => vi.advanceTimersByTime(1));
+        expect(addButton().disabled).toBe(false);
       });
 
-      // Immediately after click — the button should be disabled (actionPending)
-      expect(addButton().disabled).toBe(true);
+      it("leaves the button enabled for another card", async () => {
+        await setupWithActions();
+        const { rerender } = render(<CardStatsModal />);
+        fireEvent.click(addButton());
+        expect(addButton().disabled).toBe(true);
 
-      // After timer fires, actionPending clears
-      await act(async () => {
-        vi.advanceTimersByTime(700);
-        await Promise.resolve();
+        type Selector = (state: Record<string, unknown>) => unknown;
+        const cardStore = useCardStore as unknown as ReturnType<typeof vi.fn>;
+        const showsBolt = cardStore.getMockImplementation() as (selector: Selector) => unknown;
+        cardStore.mockImplementation((selector: Selector) =>
+          showsBolt((state: Record<string, unknown>) =>
+            selector({ ...state, selectedCard: "Counterspell" })
+          )
+        );
+        rerender(<CardStatsModal />);
+        expect(addButton().disabled).toBe(false);
       });
-
-      vi.useRealTimers();
     });
   });
 
