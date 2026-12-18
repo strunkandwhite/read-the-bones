@@ -7,10 +7,19 @@ export function getFrontFace(cardName: string): string | null {
 }
 
 /**
- * Strips numeric suffix from card names (e.g., "Scalding Tarn 2" -> "Scalding Tarn")
+ * Cards whose own name ends in a number, lowercase. Nothing in a sheet cell tells such a
+ * name apart from a copy number, so each one has to be listed here.
+ */
+const NAMES_ENDING_IN_A_NUMBER = new Set(["michelangelo, weirdness to 11"]);
+
+/**
+ * Strips the copy number a sheet appends to duplicate cards (e.g., "Scalding Tarn 2" ->
+ * "Scalding Tarn"), leaving alone a number that is part of the card's name.
  */
 export function normalizeCardName(cardName: string): string {
-  return cardName.trim().replace(/\s+\d+$/, "");
+  const trimmed = cardName.trim();
+  if (NAMES_ENDING_IN_A_NUMBER.has(trimmed.toLowerCase())) return trimmed;
+  return trimmed.replace(/\s+\d+$/, "");
 }
 
 /**

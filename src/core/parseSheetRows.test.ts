@@ -29,6 +29,21 @@ describe("normalizeCardName", () => {
   it("should preserve numbers in card names that are not suffixes", () => {
     expect(normalizeCardName("Phyrexia: All Will Be One")).toBe("Phyrexia: All Will Be One");
   });
+
+  it("should keep the number of a card whose own name ends in one", () => {
+    expect(normalizeCardName("Michelangelo, Weirdness to 11")).toBe(
+      "Michelangelo, Weirdness to 11"
+    );
+    expect(normalizeCardName("  michelangelo, weirdness to 11 ")).toBe(
+      "michelangelo, weirdness to 11"
+    );
+  });
+
+  it("should strip a copy number that follows such a name", () => {
+    expect(normalizeCardName("Michelangelo, Weirdness to 11 2")).toBe(
+      "Michelangelo, Weirdness to 11"
+    );
+  });
 });
 
 describe("cardNameKey", () => {
@@ -41,6 +56,10 @@ describe("cardNameKey", () => {
 
   it("should strip numeric suffix and lowercase", () => {
     expect(cardNameKey("Scalding Tarn 2")).toBe("scalding tarn");
+  });
+
+  it("should keep the number of a card whose own name ends in one", () => {
+    expect(cardNameKey("Michelangelo, Weirdness to 11")).toBe("michelangelo, weirdness to 11");
   });
 
   it("should handle edge cases", () => {

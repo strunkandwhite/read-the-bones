@@ -226,7 +226,7 @@ When scripting a read against these sheets, note that with API-key (read-only) a
 
 ## Card Name Normalization
 
-Strip numeric suffixes from duplicate cards: "Scalding Tarn 2" → "Scalding Tarn"
+Strip the copy number a sheet appends to duplicate cards: "Scalding Tarn 2" → "Scalding Tarn". A card whose own name ends in a number ("Michelangelo, Weirdness to 11") must be listed in `NAMES_ENDING_IN_A_NUMBER` in `src/core/cardNames.ts`, or its number is stripped too and its Scryfall lookup fails.
 
 ## Search Syntax
 
