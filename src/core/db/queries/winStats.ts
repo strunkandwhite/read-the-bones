@@ -134,9 +134,9 @@ export type BulkWinStatsEntry = {
 // match_events.
 //
 // match_events is fingerprinted by count plus both win-column sums rather
-// than drafts.matches_hash: the old in-app drafts, whose results the aggregate
-// still has to cover, have a NULL matches_hash. Count alone would miss an
-// in-place score correction.
+// than drafts.matches_hash, which is NULL for some older drafts whose results
+// the aggregate still has to cover. Count alone would miss an in-place score
+// correction.
 //
 // Known gap: scripts/merge-dfc-cards.ts deletes deck_cards rows without
 // touching deck_hashes, so it will not invalidate this memo. The same

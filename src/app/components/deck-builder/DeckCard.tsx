@@ -11,7 +11,7 @@ interface DeckCardProps {
   isFloated: boolean;
   isLast: boolean;
   id: string; // unique drag ID: "zone:column:index:cardName"
-  onRemoveFloat?: (cardName: string) => void;
+  onRemoveFloat: (cardName: string) => void;
   pickScore?: number;
   gpwr?: number;
   gpwrCi?: { lower: number; upper: number };
@@ -79,7 +79,7 @@ export function DeckCard({
         </div>
       )}
       {/* Remove button for added cards — top right */}
-      {isFloated && onRemoveFloat && (
+      {isFloated && (
         <button
           onClick={(e) => {
             e.stopPropagation();

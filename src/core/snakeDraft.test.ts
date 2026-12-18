@@ -152,7 +152,7 @@ describe("derivePickSeat", () => {
   });
 
   describe("explicit doublePickAfterRound (10 seats, 45 picks, doubles after 25)", () => {
-    // Sheet drafts declare "Double Picks After: 25" — 25 single rounds (picks
+    // A sheet declaring "Double Picks After: 25" has 25 single rounds (picks
     // 1-250), then 10 double rounds (picks 251-450). The floor(N/4) heuristic
     // would wrongly start doubles after round 23.
     const opts = { numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 };

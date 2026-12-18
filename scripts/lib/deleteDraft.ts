@@ -1,13 +1,13 @@
 // Fully delete a draft and all associated data.
 //
 // Extracted from scripts/draft-delete.ts so the deletion runs against real
-// SQL in tests — the table list must stay in lockstep with the live schema
+// SQL in tests — the table list must stay in lockstep with the actual schema
 // (a stale "pick_queue" entry once made the CLI crash before deleting anything).
 
 import type { Client } from "@libsql/client";
 
-// Every table holding draft-scoped rows, in dependency order. Pick queues are
-// not listed: they live in seat_tokens.queue_json since the queue_json migration.
+// Every table holding draft-scoped rows, in dependency order. The app does not
+// write floated_cards or seat_tokens, but older drafts still have rows in them.
 const DRAFT_SCOPED_TABLES = [
   "floated_cards",
   "match_events",

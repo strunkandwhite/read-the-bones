@@ -309,12 +309,17 @@ describe("PageClient", () => {
       bannedCardNames: ["Lightning Bolt"],
     });
 
-    // Mock fetch to return the same card data (with banned cards) when
-    // the activeDraft subscription triggers fetchCardData
+    // The activeDraft subscription refetches card data: answer with the same
+    // data, banned cards included. The board is not needed here.
     const propsJson = JSON.stringify(props.initialCardData);
-    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
       Promise.resolve(
-        new Response(propsJson, { status: 200, headers: { "Content-Type": "application/json" } })
+        String(input).includes("/api/cards")
+          ? new Response(propsJson, {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            })
+          : new Response("not found", { status: 404 })
       )
     );
 

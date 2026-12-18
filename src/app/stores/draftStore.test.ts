@@ -298,11 +298,14 @@ describe("draftStore — polling", () => {
     });
   }
 
-  /** Holds every /live request open until the test answers it, in the order they were made. */
+  /**
+   * Holds every /live request open until the test answers it, in the order they
+   * were made. /api/sync-status answers at once with `sync`.
+   */
   function holdLiveResponses() {
     const answers: Array<(body: unknown, status?: number) => void> = [];
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      if (!urlOf(input).includes("/live")) return Promise.resolve(jsonResponse(baseSyncData));
+      if (!urlOf(input).includes("/live")) return Promise.resolve(jsonResponse(sync));
       return new Promise<Response>((resolve) => {
         answers.push((body, status = 200) => resolve(jsonResponse(body, status)));
       });
@@ -477,6 +480,43 @@ describe("draftStore — polling", () => {
     // The next poll echoes the signature of the response that was applied.
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(liveUrls(spy).at(-1)).toContain(`since=10&sig=${encodeURIComponent("drafting|1")}`);
+  });
+
+  it("a discarded poll's sync-status moves neither dataVersion nor syncStatus", async () => {
+    const { answers } = holdLiveResponses();
+    async function answerLatest() {
+      answers.at(-1)!(baseLiveData);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    // Polls 1–3, each answered before the next: the 3rd applies sync-status,
+    // so a later lastSyncedAt would bump dataVersion.
+    useDraftStore.setState({ activeDraft: "draft-1" });
+    await answerLatest();
+    for (let i = 0; i < 2; i++) {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      await answerLatest();
+    }
+    expect(useDraftStore.getState().syncStatus.lastSyncedAt).toBe(baseSyncData.lastSyncedAt);
+
+    // Polls 4–5 answered; poll 6 fetches the newer sync-status and is
+    // overtaken by poll 7.
+    sync = { ...baseSyncData, lastSyncedAt: "2026-02-01T00:00:00Z" };
+    for (let i = 0; i < 2; i++) {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      await answerLatest();
+    }
+    const before = useDraftStore.getState();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(answers).toHaveLength(7);
+    await answerLatest();
+    answers[5](baseLiveData);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const after = useDraftStore.getState();
+    expect(after.dataVersion).toBe(before.dataVersion);
+    expect(after.syncStatus).toBe(before.syncStatus);
   });
 
   it("a failure older than the last applied poll leaves pollFailed alone", async () => {
@@ -912,6 +952,41 @@ describe("draftStore — fetchStandings", () => {
     useDraftStore.getState().stopPolling();
   });
 
+  it("a failed request does not stop an older one that succeeds from applying", async () => {
+    const pending: Array<(v: Response) => void> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((url: string | URL | Request) =>
+      String(url).includes("/standings")
+        ? new Promise<Response>((resolve) => pending.push(resolve))
+        : Promise.resolve(new Response(JSON.stringify({ unchanged: true }), { status: 200 }))
+    );
+
+    useDraftStore.setState({ activeDraft: "draft-1" });
+    const olderFetch = useDraftStore.getState().fetchStandings();
+    const newerFetch = useDraftStore.getState().fetchStandings();
+
+    pending[1](new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 }));
+    await newerFetch;
+    expect(useDraftStore.getState().standingsLoading).toBe(false);
+
+    pending[0](
+      new Response(
+        JSON.stringify({
+          standings: [{ seat: 1, matchWins: 1, matchLosses: 0 }],
+          matches: [{ seat1: 1, seat2: 2, seat1Wins: 2, seat2Wins: 0 }],
+        }),
+        { status: 200 }
+      )
+    );
+    await olderFetch;
+
+    const s = useDraftStore.getState();
+    expect(s.standings).toHaveLength(1);
+    expect(s.standings[0].matchWins).toBe(1);
+    expect(s.standingsMatches).toEqual([{ seat1: 1, seat2: 2, seat1Wins: 2, seat2Wins: 0 }]);
+    expect(s.standingsLoading).toBe(false);
+    useDraftStore.getState().stopPolling();
+  });
+
   it("clears the loading flag when the active draft changes mid-fetch", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((url: string | URL | Request) =>
       String(url).includes("/standings")
@@ -929,14 +1004,14 @@ describe("draftStore — fetchStandings", () => {
     useDraftStore.getState().stopPolling();
   });
 
-  it("resets standings when activeDraft changes", () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ unchanged: true }), { status: 200 })
+  it("switching drafts drops the previous draft's standings", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ unchanged: true }), { status: 200 }))
     );
 
-    // Start from a draft that already has standings loaded
     useDraftStore.setState({ activeDraft: "draft-A" });
     useDraftStore.setState({
+      standingsLoading: true,
       standings: [
         {
           seat: 1,
@@ -951,14 +1026,13 @@ describe("draftStore — fetchStandings", () => {
       standingsMatches: [{ seat1: 1, seat2: 2, seat1Wins: 2, seat2Wins: 0 }],
     });
 
-    // Switching activeDraft triggers the subscription which resets standings.
-    // Use direct setState to avoid triggering startPolling (no network needed).
-    useDraftStore.setState({ activeDraft: null });
-    // Manually trigger the logic the subscription runs (reset standings on switch)
-    useDraftStore.setState({ standings: [], standingsMatches: [], standingsLoading: false });
+    useDraftStore.setState({ activeDraft: "draft-B" });
 
-    expect(useDraftStore.getState().standings).toEqual([]);
-    expect(useDraftStore.getState().standingsMatches).toEqual([]);
+    const s = useDraftStore.getState();
+    expect(s.standings).toEqual([]);
+    expect(s.standingsMatches).toEqual([]);
+    expect(s.standingsLoading).toBe(false);
+    useDraftStore.getState().stopPolling();
   });
 });
 

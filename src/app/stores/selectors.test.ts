@@ -6,7 +6,7 @@ import {
   getImageUrl,
   useCanEditDeck,
   useCardStatus,
-  useMyDeckCardNames,
+  useSeatDeckCardNames,
   useVisibleFloats,
 } from "./selectors";
 import { useDraftStore, type BoardData } from "./draftStore";
@@ -133,7 +133,7 @@ describe("store-backed selectors", () => {
     const { result } = renderHook(() => ({
       status: useCardStatus("Ponder"),
       canEdit: useCanEditDeck(),
-      deckCards: useMyDeckCardNames(),
+      deckCards: useSeatDeckCardNames(),
     }));
     expect(result.current.status).toBe("floated");
 
@@ -156,7 +156,7 @@ describe("store-backed selectors", () => {
     expect(deckCards()).toEqual([]);
   });
 
-  it("useMyDeckCardNames lists picks and shown added cards, leaving out picked and taken ones", () => {
+  it("useSeatDeckCardNames lists picks and shown added cards, leaving out picked and taken ones", () => {
     useDraftStore.setState({ activeDraft: "d1", selectedSeat: 3 });
     useCardStore.setState({ isLoading: false });
     showBoard([
@@ -168,7 +168,7 @@ describe("store-backed selectors", () => {
     });
     const { result } = renderHook(() => ({
       shownFloats: useVisibleFloats(),
-      deckCards: useMyDeckCardNames(),
+      deckCards: useSeatDeckCardNames(),
     }));
 
     expect(result.current.shownFloats).toEqual(["Land Tax"]);

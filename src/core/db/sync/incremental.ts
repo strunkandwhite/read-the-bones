@@ -1,5 +1,5 @@
 /**
- * Incremental pick reconciliation for active Sheets-based drafts.
+ * Incremental pick reconciliation for active drafts.
  *
  * Used exclusively by the serverless cron path (GET /api/sync → syncActiveDraft).
  * The CLI path (scripts/sync.ts → syncAll → syncDraft) does full-domain hash-replace

@@ -52,7 +52,6 @@ export async function createTestSchema(client: Client): Promise<void> {
       sheet_id TEXT,
       double_pick_after_round INTEGER,
       phase TEXT NOT NULL DEFAULT 'complete',
-      in_app INTEGER NOT NULL DEFAULT 0,
       banned_cards TEXT
     )
   `);
@@ -105,8 +104,6 @@ export async function createTestSchema(client: Client): Promise<void> {
       seat INTEGER NOT NULL,
       token TEXT NOT NULL UNIQUE,
       display_name TEXT,
-      auto_pick INTEGER NOT NULL DEFAULT 1,
-      queue_json TEXT,
       PRIMARY KEY (draft_id, seat)
     )
   `);
@@ -275,17 +272,11 @@ export async function insertSeatToken(
   client: Client,
   draftId: string,
   seat: number,
-  opts: { displayName?: string | null; queueJson?: string | null } = {}
+  displayName: string
 ): Promise<void> {
   await client.execute({
-    sql: `INSERT INTO seat_tokens (draft_id, seat, token, display_name, queue_json) VALUES (?, ?, ?, ?, ?)`,
-    args: [
-      draftId,
-      seat,
-      `token-${draftId}-${seat}`,
-      opts.displayName ?? null,
-      opts.queueJson ?? null,
-    ],
+    sql: `INSERT INTO seat_tokens (draft_id, seat, token, display_name) VALUES (?, ?, ?, ?)`,
+    args: [draftId, seat, `token-${draftId}-${seat}`, displayName],
   });
 }
 

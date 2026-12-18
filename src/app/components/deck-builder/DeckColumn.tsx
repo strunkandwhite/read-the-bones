@@ -14,7 +14,7 @@ interface DeckColumnProps {
   scryfallData: Map<string, ScryCard>;
   cardStats: Map<string, CardStats>;
   floatedIndices: Set<string>;
-  onRemoveFloat?: (cardName: string) => void;
+  onRemoveFloat: (cardName: string) => void;
   /** Let the card box grow to whatever height the layout gives the column,
    *  instead of hugging its contents. Used by the maindeck lands column, which
    *  stands beside two rows of mana-value columns. */

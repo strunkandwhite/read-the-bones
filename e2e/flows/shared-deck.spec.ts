@@ -3,7 +3,7 @@ import { createMockContext } from "../helpers/mock-api";
 
 test.describe("Shared deck", () => {
   test.beforeEach(async ({ page }) => {
-    await createMockContext(page, "shared-deck");
+    await createMockContext(page, "browse");
 
     // Mock card stats endpoint for stats modal test
     await page.route("**/api/cards/stats*", (route) =>

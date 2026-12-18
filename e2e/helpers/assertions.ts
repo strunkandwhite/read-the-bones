@@ -1,29 +1,5 @@
 import { Page, expect } from "@playwright/test";
 
-export async function expectCardTableToShow(
-  page: Page,
-  expectedCardNames: string[],
-) {
-  for (const name of expectedCardNames) {
-    await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
-  }
-}
-
-export async function expectCardTableCount(page: Page, count: number) {
-  const rows = page.locator("tbody tr");
-  await expect(rows).toHaveCount(count);
-}
-
-export async function expectCardNotInTable(page: Page, cardName: string) {
-  await expect(
-    page.getByRole("row").filter({ hasText: cardName }),
-  ).toHaveCount(0);
-}
-
-export async function expectPhase(page: Page, phase: string) {
-  await expect(page.getByText(phase, { exact: false })).toBeVisible();
-}
-
 export async function openSettings(page: Page) {
   await page.getByLabel("Settings").click();
   await expect(page.getByText("Settings").first()).toBeVisible();

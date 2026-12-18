@@ -22,10 +22,7 @@ async function seedFullDraft(db: Client, draftId: string, snapshotId: number) {
   await insertCubeSnapshot(db, snapshotId);
   await insertCubeCard(db, snapshotId, 1);
   await insertDraft(db, draftId, { phase: "drafting", cubeSnapshotId: snapshotId });
-  await insertSeatToken(db, draftId, 1, {
-    displayName: "Alice",
-    queueJson: JSON.stringify([{ mode: "pause", cards: ["Bolt"] }]),
-  });
+  await insertSeatToken(db, draftId, 1, "Alice");
   await insertFloatedCard(db, draftId, 1, "Counterspell");
   await insertPickEvent(db, draftId, 1, 1, 1);
   await insertMatch(db, draftId, 1, 2, 2, 1);
@@ -62,7 +59,7 @@ const DRAFT_TABLES = [
 ];
 
 describe("deleteDraft", () => {
-  it("deletes every draft-scoped row, including seat_tokens holding the pick queue", async () => {
+  it("deletes every draft-scoped row", async () => {
     const db = await createMemDb();
     await seedFullDraft(db, "doomed", 10);
 

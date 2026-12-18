@@ -28,12 +28,11 @@ interface DraftBoardMatrixProps {
    * already-drafted cell (show "[REDACTED]") from a not-yet-reached one
    * (stay blank).
    */
-  latestPickN: number | null;
+  latestPickN: number;
 }
 
 export function DraftBoardMatrix({ board, nextPickN, latestPickN }: DraftBoardMatrixProps) {
-  // Defensive: an older cached /live poll response may predate this field.
-  const redactedSeats = board.redactedSeats ?? [];
+  const { redactedSeats } = board;
   const matrix = useMemo(
     () => buildPickMatrix(board.numSeats, board.picksPerPlayer, board.doublePickAfterRound),
     [board.numSeats, board.picksPerPlayer, board.doublePickAfterRound]
@@ -188,7 +187,7 @@ export function DraftBoardMatrix({ board, nextPickN, latestPickN }: DraftBoardMa
                           isActive={isActive ?? false}
                           isRedacted={redactedSeats.includes(seat)}
                           pickN={pick?.pickN}
-                          latestPickN={latestPickN ?? undefined}
+                          latestPickN={latestPickN}
                         />
                       );
                     })}

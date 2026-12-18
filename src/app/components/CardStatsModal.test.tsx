@@ -207,7 +207,7 @@ describe("CardStatsModal", () => {
       );
       (useDraftStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>
-          selector({ activeDraft: "test-draft", board: { phase: "drafting" } })
+          selector({ activeDraft: "test-draft", board: { phase: "drafting", picks: [] } })
       );
       (useDeckStore as unknown as ReturnType<typeof vi.fn>).mockImplementation(
         (selector: (state: Record<string, unknown>) => unknown) =>

@@ -27,6 +27,7 @@ function renderZone(
         scryfallData={new Map()}
         cardStats={new Map()}
         floatedCards={[]}
+        onRemoveFloat={() => {}}
         {...props}
       />
     </DndContext>
@@ -111,11 +112,7 @@ describe("DeckZone", () => {
   });
 
   it("marks a floated card in an nc- column as floated", () => {
-    renderZone(
-      "deck",
-      { "nc-mv-2": ["Lightning Bolt"] },
-      { floatedCards: ["Lightning Bolt"], onRemoveFloat: () => {} }
-    );
+    renderZone("deck", { "nc-mv-2": ["Lightning Bolt"] }, { floatedCards: ["Lightning Bolt"] });
 
     expect(screen.getByLabelText("Remove from Deck Builder")).toBeTruthy();
     expect(within(zoneHeader("deck")).getByText("1 added")).toBeTruthy();

@@ -81,17 +81,13 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   // otherwise, and the dev-only settings override wins over both. With a
   // seat selected it is then measured from that seat's timing pick.
   //
-  // board.picks.length is not a reliable pick count once ingest-time
-  // redaction is live: opted-out seats' picks are never stored, so the
-  // array undercounts by the number of redacted picks while pick_n keeps
-  // its structural gaps. latestPickN (MAX(pick_n), robust to gaps) is the
-  // correct source; board.picks.length is only a fallback for the moment
-  // board is populated before draftStatus (both are set together from
-  // the same /live response, so in practice they never diverge).
+  // The current pick follows latestPickN (MAX(pick_n)), not board.picks.length:
+  // opted-out seats' picks are never stored, so the array undercounts while
+  // pick_n keeps its gaps. board and draftStatus arrive together from one
+  // /live response.
   const timingPickOverride = useCardStore((s) => s.timingPickOverride);
-  const isDrafting = board?.phase === "drafting" && Array.isArray(board.picks);
-  const currentPick =
-    timingPickOverride ?? (isDrafting ? (draftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
+  const draftingStatus = board?.phase === "drafting" ? draftStatus : null;
+  const currentPick = timingPickOverride ?? (draftingStatus ? draftingStatus.latestPickN + 1 : 1);
 
   // The window comes from the active draft's own settings: pods differ in
   // seat count and length. A draft that has not been configured yet (a sheet

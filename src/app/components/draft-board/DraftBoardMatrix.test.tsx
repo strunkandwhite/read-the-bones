@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("DraftBoardMatrix", () => {
   it("heads each column with the seat's name, or Seat N when it has none", () => {
-    render(<DraftBoardMatrix board={board} nextPickN={null} latestPickN={null} />);
+    render(<DraftBoardMatrix board={board} nextPickN={null} latestPickN={0} />);
 
     const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
     expect(headers).toEqual(["#", "Alice", "Seat 2", "Carol"]);

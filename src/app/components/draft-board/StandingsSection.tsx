@@ -8,13 +8,11 @@ import { StandingsTable } from "./StandingsTable";
 
 interface StandingsSectionProps {
   board: BoardData;
-  status: DraftStatus | null;
+  status: DraftStatus;
 }
 
-function DraftProgress({ board, status }: { board: BoardData; status: DraftStatus | null }) {
-  if (!status || board.phase !== "drafting") return null;
-
-  const nextPickNumber = (status.latestPickN ?? 0) + 1;
+function DraftProgress({ board, status }: { board: BoardData; status: DraftStatus }) {
+  const nextPickNumber = status.latestPickN + 1;
   const nextSeatName =
     status.nextSeat !== null
       ? (board.seatNames[String(status.nextSeat)] ?? `Seat ${status.nextSeat}`)
@@ -49,7 +47,7 @@ export function StandingsSection({ board, status }: StandingsSectionProps) {
   return <StandingsAndResults board={board} status={status} />;
 }
 
-function StandingsAndResults({ board, status }: { board: BoardData; status: DraftStatus | null }) {
+function StandingsAndResults({ board, status }: { board: BoardData; status: DraftStatus }) {
   const standings = useDraftStore((s) => s.standings);
   const standingsMatches = useDraftStore((s) => s.standingsMatches);
   const standingsLoading = useDraftStore((s) => s.standingsLoading);
@@ -58,7 +56,7 @@ function StandingsAndResults({ board, status }: { board: BoardData; status: Draf
   // Fetches on mount, and again whenever a sync changes the number of recorded matches.
   useEffect(() => {
     void fetchStandings();
-  }, [fetchStandings, status?.matchCount]);
+  }, [fetchStandings, status.matchCount]);
 
   if (standingsLoading && standings.length === 0) {
     return <div className="py-3 text-xs text-zinc-500">Loading standings...</div>;

@@ -12,7 +12,6 @@ import { StandingsSection } from "./StandingsSection";
 interface DraftBoardModalProps {
   draftId: string;
   draftName?: string;
-  isOpen: boolean;
   onClose: () => void;
   onOpenSeason: () => void;
 }
@@ -26,7 +25,6 @@ const PHASE_BADGE_COLORS: Record<string, { bg: string; text: string }> = {
 export function DraftBoardModal({
   draftId,
   draftName,
-  isOpen,
   onClose,
   onOpenSeason,
 }: DraftBoardModalProps) {
@@ -39,26 +37,27 @@ export function DraftBoardModal({
   const availableCount = useCardStore((s) => s.availableCount);
   const bannedCardNames = useCardStore((s) => s.cardData).bannedCardNames;
 
-  useScrollLock(isOpen);
+  useScrollLock(true);
 
   const backdropRef = useRef<HTMLDivElement>(null);
 
   // Auto-focus backdrop so it can receive keyboard events
   useEffect(() => {
-    if (isOpen) backdropRef.current?.focus();
-  }, [isOpen]);
+    backdropRef.current?.focus();
+  }, []);
 
   const phase = board?.phase ?? "unknown";
   const badgeColors = PHASE_BADGE_COLORS[phase] ?? { bg: "bg-zinc-700", text: "text-zinc-400" };
 
-  const nextPick = board
-    ? getNextPick(
-        draftStatus?.latestPickN ?? board.picks.length,
-        board.numSeats,
-        board.picksPerPlayer,
-        board.doublePickAfterRound
-      )
-    : null;
+  const nextPick =
+    board && draftStatus
+      ? getNextPick(
+          draftStatus.latestPickN,
+          board.numSeats,
+          board.picksPerPlayer,
+          board.doublePickAfterRound
+        )
+      : null;
 
   return (
     <div
@@ -80,6 +79,7 @@ export function DraftBoardModal({
               {draftName || draftId}
             </span>
             <span
+              data-testid="draft-phase"
               className={`rounded px-2 py-0.5 text-[11px] font-medium ${badgeColors.bg} ${badgeColors.text}`}
             >
               {phase}
@@ -126,7 +126,7 @@ export function DraftBoardModal({
 
         {/* Body */}
         <div className="flex flex-1 flex-col gap-4 overflow-hidden px-5 py-4">
-          {board ? (
+          {board && draftStatus ? (
             <>
               <CollapsibleSection
                 title="Draft Grid"
@@ -138,7 +138,7 @@ export function DraftBoardModal({
                 <DraftBoardMatrix
                   board={board}
                   nextPickN={nextPick?.pickNumber ?? null}
-                  latestPickN={draftStatus?.latestPickN ?? null}
+                  latestPickN={draftStatus.latestPickN}
                 />
               </CollapsibleSection>
               <div className="shrink-0">

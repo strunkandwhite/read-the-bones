@@ -35,8 +35,8 @@ vi.mock("@/core/db/queries/helpers", async (importOriginal) => {
   };
 });
 
-function makeRequest(url: string, headers?: Record<string, string>) {
-  return new NextRequest(new URL(url, "http://localhost:3000"), { headers });
+function makeRequest(url: string) {
+  return new NextRequest(new URL(url, "http://localhost:3000"));
 }
 
 /** Default sig returned by getLiveStateSig when nothing is "cached" by the client */
@@ -124,25 +124,6 @@ describe("GET /api/drafts/[id]/live", () => {
       "redactedSeats",
       "seatNames",
     ]);
-  });
-
-  it("returns the player names and nothing per-seat, even with an old seat header", async () => {
-    mockDraftMeta();
-    mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice", "3": "Carol" });
-    mockGetMatchCount.mockResolvedValueOnce(0);
-    mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
-
-    // A browser that once held a seat link may still send its old header.
-    const res = await GET(
-      makeRequest("http://localhost:3000/api/drafts/test/live", { "X-Seat-Token": "old-token" }),
-      { params: Promise.resolve({ id: "test" }) }
-    );
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.seatNames).toEqual({ "1": "Alice", "3": "Carol" });
-    expect(body).not.toHaveProperty("me");
-    expect(body).not.toHaveProperty("isSheetDraft");
   });
 
   it("returns 404 for unknown draft", async () => {

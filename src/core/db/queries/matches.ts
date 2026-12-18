@@ -53,7 +53,7 @@ export function aggregateMatchRecords(
 }
 
 /**
- * Get the number of reported matches for a draft.
+ * Get the number of recorded matches for a draft.
  */
 export async function getMatchCount(client: Client, draftId: string): Promise<number> {
   const result = await client.execute({

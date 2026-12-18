@@ -12,7 +12,7 @@ interface DraftBoardCellProps {
    * a redacted seat's future (not-yet-drafted) picks should stay blank. */
   pickN?: number;
   /** Most recent pick number recorded for the draft. */
-  latestPickN?: number;
+  latestPickN: number;
 }
 
 function CellContent({
@@ -90,8 +90,7 @@ export function DraftBoardCell({
   // shows the literal marker instead of a blank cell — no pick_events row is ever
   // stored for an opted-out seat, so there is nothing else to derive it from. A
   // redacted position not yet reached stays blank like any other future pick.
-  const showRedacted =
-    isRedacted && pickN !== undefined && latestPickN !== undefined && pickN <= latestPickN;
+  const showRedacted = isRedacted && pickN !== undefined && pickN <= latestPickN;
 
   const displayName = showRedacted ? "[REDACTED]" : cardName;
 

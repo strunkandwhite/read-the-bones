@@ -17,6 +17,7 @@ function renderDeckCard(props: Partial<React.ComponentProps<typeof DeckCard>> = 
           imageUri="https://example.test/bolt.jpg"
           isFloated={false}
           isLast
+          onRemoveFloat={() => {}}
           {...props}
         />
       </SortableContext>

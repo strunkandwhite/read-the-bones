@@ -124,7 +124,7 @@ export async function getActiveDrafts(
   }));
 }
 
-/** How long a playing sheet draft keeps syncing before it is force-completed. */
+/** How long a playing draft keeps syncing before it is force-completed. */
 const PLAYING_SYNC_WINDOW_DAYS = 60;
 
 /**
@@ -142,7 +142,7 @@ export async function completeAgedPlayingDrafts(client: Client): Promise<number>
 }
 
 /**
- * Get all active drafts with seat counts (including those without sheet_id).
+ * Get every draft in setup or drafting, with its seat count.
  * Used by /api/sync-status to report active drafts to the client.
  */
 export async function getActiveDraftInfo(

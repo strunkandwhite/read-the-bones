@@ -252,15 +252,12 @@ function recompute() {
 
   // Determine the effective source of taken-card data:
   //   - Active draft with a populated board: derive from board.picks (already in
-  //     every poll response, so this is always live without an API round-trip per pick).
+  //     every poll response, so this is always current without an API round-trip per pick).
   //   - Non-active / completed drafts, or before the first poll arrives:
   //     use cardData.takenCards from the last /api/cards fetch.
-  //
-  // Guard: board.picks must be an array (a malformed poll response where the
-  // live endpoint returns non-board data leaves board.picks as undefined).
   const effectiveTakenCards: Array<{ name: string; seat: number }> | undefined =
-    activeDraft && Array.isArray(board?.picks)
-      ? board!.picks.map((p) => ({ name: p.cardName, seat: p.seat }))
+    activeDraft && board
+      ? board.picks.map((p) => ({ name: p.cardName, seat: p.seat }))
       : cardData.takenCards;
 
   // takenCardCounts
@@ -711,7 +708,7 @@ useDraftStore.subscribe(
   () => useCardStore.getState().fetchCardData()
 );
 
-// The board arrived or a live pick landed — recompute derived state from
+// The board arrived or a new pick synced — recompute derived state from
 // board.picks (already in every poll response) instead of refetching /api/cards.
 // This eliminates ~4,500 heavy API calls per 450-pick draft with 10 clients.
 // The board field is read inside recompute() via useDraftStore.getState().

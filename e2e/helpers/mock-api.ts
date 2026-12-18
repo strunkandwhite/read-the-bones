@@ -6,16 +6,12 @@ import liveBoardFixture from "../fixtures/live-board.json" with { type: "json" }
 import seasonFixture from "../fixtures/season.json" with { type: "json" };
 import sharedDeckFixture from "../fixtures/shared-deck.json" with { type: "json" };
 
-export type Scenario = "browse" | "draft" | "shared-deck";
+export type Scenario = "browse" | "draft";
 
 export type MockOverrides = {
   cards?: (route: Route, request: Request) => Promise<void> | void;
-  draftStats?: object;
-  syncStatus?: object;
   liveBoard?: object;
   standings?: object;
-  sharedDeck?: object;
-  deckPostResponse?: object;
 };
 
 export async function createMockContext(
@@ -74,7 +70,7 @@ export async function createMockContext(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(overrides.draftStats ?? draftStatsFixture),
+      body: JSON.stringify(draftStatsFixture),
     }),
   );
 
@@ -82,15 +78,7 @@ export async function createMockContext(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(overrides.syncStatus ?? syncStatusFixture),
-    }),
-  );
-
-  await page.route("**/api/sync", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ status: "no_change", picksInserted: 0 }),
+      body: JSON.stringify(syncStatusFixture),
     }),
   );
 
@@ -111,7 +99,7 @@ export async function createMockContext(
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(overrides.sharedDeck ?? sharedDeckFixture),
+      body: JSON.stringify(sharedDeckFixture),
     }),
   );
 
@@ -120,9 +108,7 @@ export async function createMockContext(
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          overrides.deckPostResponse ?? { deckId: "test-deck-123" },
-        ),
+        body: JSON.stringify({ deckId: "test-deck-123" }),
       });
     }
     return route.fulfill({ status: 404 });

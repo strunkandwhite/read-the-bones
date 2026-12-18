@@ -70,7 +70,7 @@ interface StandingsResponse {
   matches?: unknown[];
 }
 
-export type ActiveDraftInfo = { id: string; numSeats: number };
+type ActiveDraftInfo = { id: string; numSeats: number };
 
 interface SyncStatusData {
   lastSyncedAt: string;
@@ -403,11 +403,19 @@ export const useDraftStore = create<DraftState>()(
       } catch {
         /* ignore network errors */
       }
-      // A response for a draft that is no longer on screen, or older than one
-      // already shown, changes nothing, including the loading flag.
-      if (get().activeDraft !== activeDraft || !standingsRequests.claim(request)) return;
+      // A response for a draft that is no longer on screen changes nothing,
+      // including the loading flag.
+      if (get().activeDraft !== activeDraft) return;
+      // Only a response with data claims its place in the order, so a quick
+      // failure cannot block an older request that then succeeds.
+      if (data === null) {
+        set({ standingsLoading: false });
+        return;
+      }
+      // A response older than one already shown changes nothing.
+      if (!standingsRequests.claim(request)) return;
 
-      if (Array.isArray(data?.standings)) {
+      if (Array.isArray(data.standings)) {
         set({
           standings: data.standings.map((row: unknown) => {
             const r = row as Record<string, unknown>;
@@ -423,7 +431,7 @@ export const useDraftStore = create<DraftState>()(
           }),
         });
       }
-      if (Array.isArray(data?.matches)) {
+      if (Array.isArray(data.matches)) {
         set({ standingsMatches: data.matches as MatchRecord[] });
       }
       set({ standingsLoading: false });

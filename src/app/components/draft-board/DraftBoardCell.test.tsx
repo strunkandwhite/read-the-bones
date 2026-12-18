@@ -97,7 +97,9 @@ describe("DraftBoardCell", () => {
   // --- Next-pick highlight -------------------------------------------------
 
   it("draws the next-pick cell with a pulsing 2px dashed border", () => {
-    const { container } = render(<DraftBoardCell cardName={null} colorIdentity={[]} isActive />);
+    const { container } = render(
+      <DraftBoardCell cardName={null} colorIdentity={[]} isActive latestPickN={10} />
+    );
     const cell = container.querySelector("td")!;
     expect(cell.style.borderStyle).toBe("dashed");
     expect(cell.style.borderWidth).toBe("2px");
@@ -106,7 +108,7 @@ describe("DraftBoardCell", () => {
 
   it("draws an ordinary cell with a plain solid border and no animation", () => {
     const { container } = render(
-      <DraftBoardCell cardName="Lightning Bolt" colorIdentity={["R"]} />
+      <DraftBoardCell cardName="Lightning Bolt" colorIdentity={["R"]} latestPickN={10} />
     );
     const cell = container.querySelector("td")!;
     expect(cell.style.borderStyle).toBe("solid");

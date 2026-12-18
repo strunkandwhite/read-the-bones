@@ -47,8 +47,8 @@ export function CardStatsModal() {
 
   const partnerStatuses = useMemo(
     () =>
-      activeDraft && Array.isArray(board?.picks)
-        ? partnerStatusesFor(cardPartners, cubeCards, cubeCopies, bannedCardNames, board!.picks)
+      activeDraft && board
+        ? partnerStatusesFor(cardPartners, cubeCards, cubeCopies, bannedCardNames, board.picks)
         : null,
     [activeDraft, board, cardPartners, cubeCards, cubeCopies, bannedCardNames]
   );

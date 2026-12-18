@@ -24,8 +24,7 @@ test.describe("Draft board", () => {
     const board = openBoard(page);
     await expect(board).toBeVisible();
 
-    // Phase badge shows "drafting"
-    await expect(board.getByText("drafting")).toBeVisible();
+    await expect(board.getByTestId("draft-phase")).toHaveText("drafting");
 
     // Seat names visible
     await expect(board.getByText("Alice").first()).toBeVisible();

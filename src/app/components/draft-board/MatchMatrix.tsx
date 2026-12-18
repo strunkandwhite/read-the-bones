@@ -1,4 +1,4 @@
-export interface MatchMatrixProps {
+interface MatchMatrixProps {
   matches: Array<{
     seat1: number;
     seat2: number;

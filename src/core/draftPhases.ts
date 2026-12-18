@@ -4,7 +4,7 @@
  * A draft moves through these phases:
  *   setup → drafting → playing → complete
  *
- * For sheet drafts the sync process drives the lifecycle:
+ * The sync process drives the lifecycle:
  *   drafting → playing   (every pick cell in the sheet is filled)
  *   playing  → complete  (full round robin recorded, or the 60-day age
  *                         backstop in completeAgedPlayingDrafts fires)
@@ -68,7 +68,7 @@ export function isMatchesComplete(matchCount: number, numSeats: number): boolean
 }
 
 /**
- * The phase the sync process wants a sheet draft to be in, given what the
+ * The phase the sync process wants a draft to be in, given what the
  * sheet currently shows. Matches entered before picks finish do not advance
  * the phase — picks completing is the gate into playing.
  */

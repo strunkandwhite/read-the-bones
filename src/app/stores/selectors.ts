@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { CardStatus } from "@/core/cardStatus";
 import { useDraftStore } from "./draftStore";
 import { isAwaitingCardDetails, useCardStore } from "./cardStore";
-import { isDeckOnScreen, useDeckStore, visibleFloats } from "./deckStore";
+import { canEditDeck, isDeckOnScreen, useDeckStore, visibleFloats } from "./deckStore";
 
 /**
  * True until the deck on screen belongs to the selected seat and can be
@@ -29,9 +29,7 @@ export function useIsDeckLoading(): boolean {
 
 /** Whether the viewer can change the deck on screen and its added cards. */
 export function useCanEditDeck(): boolean {
-  const isOwnDeck = useDeckStore((s) => s.deckView === "own");
-  const hasSeat = useDraftStore((s) => s.selectedSeat !== null);
-  return isOwnDeck && hasSeat;
+  return useDeckStore(canEditDeck);
 }
 
 /** The selected seat's added cards that are shown: neither picked nor fully taken. */
@@ -47,7 +45,7 @@ export function useVisibleFloats(): string[] {
 }
 
 /** The selected seat's cards: its picks and the added cards shown beside them. */
-export function useMyDeckCardNames(): Set<string> {
+export function useSeatDeckCardNames(): Set<string> {
   const seatCardList = useCardStore((s) => s.seatCardList);
   const shownFloats = useVisibleFloats();
   return useMemo(

@@ -36,8 +36,7 @@ async function createSchema(client: Client): Promise<void> {
       picks_hash TEXT,
       matches_hash TEXT,
       num_seats INTEGER NOT NULL DEFAULT 10,
-      phase TEXT NOT NULL DEFAULT 'complete',
-      in_app INTEGER NOT NULL DEFAULT 0
+      phase TEXT NOT NULL DEFAULT 'complete'
     )
   `);
 

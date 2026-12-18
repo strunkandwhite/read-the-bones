@@ -1,13 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Client } from "@libsql/client";
 import { getPicksWithCardDetails, getLiveStateSig } from "./picks";
-import {
-  createMemDb,
-  insertDraft,
-  insertSeatToken,
-  insertMatch,
-  insertPickEvent,
-} from "../__tests__/testDb";
+import { createMemDb, insertDraft, insertMatch, insertPickEvent } from "../__tests__/testDb";
 
 function createMockClient() {
   return { execute: vi.fn() } as unknown as Client & { execute: ReturnType<typeof vi.fn> };
@@ -127,8 +121,6 @@ describe("getLiveStateSig", () => {
   it("returns latestPickN and a sig of phase and match count", async () => {
     const db = await createMemDb();
     await insertDraft(db, "draft-1", { phase: "drafting" });
-    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice" });
-    await insertSeatToken(db, "draft-1", 2, { displayName: "Bob" });
     await insertMatch(db, "draft-1", 1, 2, 2, 1);
     await insertMatch(db, "draft-1", 1, 3, 2, 0);
     for (let pickN = 1; pickN <= 7; pickN++) {

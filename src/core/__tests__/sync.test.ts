@@ -369,7 +369,7 @@ describe("insertNewPicks", () => {
   it("stamps sheet provenance and a created_at timestamp on every insert", async () => {
     // This is the statement the every-minute cron sync (syncActiveDraft ->
     // incrementalIngest -> insertNewPicks) actually executes, so a NULL here
-    // means sheet drafts never get provenance in production.
+    // means synced picks never get provenance in production.
     client.execute.mockResolvedValueOnce({
       rows: [{ card_id: 10, name: "Lightning Bolt" }],
     });
@@ -682,7 +682,7 @@ describe("getSyncStatus", () => {
 });
 
 describe("getActiveDrafts", () => {
-  it("selects setup, drafting, and playing sheet drafts", async () => {
+  it("selects setup, drafting, and playing drafts that have a sheet", async () => {
     const client = {
       execute: vi.fn().mockResolvedValue({
         rows: [{ draft_id: "d1", sheet_id: "s1" }],
@@ -697,7 +697,7 @@ describe("getActiveDrafts", () => {
 });
 
 describe("completeAgedPlayingDrafts", () => {
-  it("completes sheet drafts stuck in playing past the age window", async () => {
+  it("completes drafts stuck in playing past the age window", async () => {
     const client = {
       execute: vi.fn().mockResolvedValue({ rows: [], rowsAffected: 2 }),
     };

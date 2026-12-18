@@ -1,33 +1,35 @@
 // @vitest-environment jsdom
 /**
- * Regression coverage for the ingest-time-redaction pick-count defect:
- * DraftBoardModal derived the "next pick" from `board.picks.length`, a row
- * count. Once opted-out seats' picks stop being stored (ingest-time
- * redaction), `pick_n` gets gaps and `.length` undercounts — the pod view
- * would highlight the wrong seat on the clock. `latestPickN`
- * (MAX(pick_n), from draftStatus) is robust to those gaps and is what
- * `getNextPick` must be given as its "picks made so far" argument.
+ * The next pick comes from latestPickN (MAX(pick_n), from draftStatus), not
+ * board.picks.length: opted-out seats' picks are never stored, so pick_n has
+ * gaps and the row count would put the wrong seat on the clock.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { act, render, screen, cleanup } from "@testing-library/react";
 import { DraftBoardModal } from "./DraftBoardModal";
 import { useDraftStore } from "@/app/stores/draftStore";
 import type { BoardData, DraftStatus } from "@/app/stores/draftStore";
 
-// Child components are irrelevant to the next-pick derivation under test —
-// mock them out so the modal renders without their own data requirements,
-// and have the matrix mock surface the prop we care about.
+// The matrix is irrelevant to the next-pick derivation under test; its mock
+// surfaces the prop we care about.
 vi.mock("./DraftBoardMatrix", () => ({
   DraftBoardMatrix: ({ nextPickN }: { nextPickN: number | null }) => (
     <div data-testid="next-pick-n">{String(nextPickN)}</div>
   ),
 }));
-vi.mock("./StandingsSection", () => ({
-  StandingsSection: () => <div data-testid="standings" />,
-}));
+
+const { fetchStandings: realFetchStandings } = useDraftStore.getState();
 
 afterEach(() => {
   cleanup();
+  useDraftStore.getState().stopPolling();
+  useDraftStore.setState({
+    activeDraft: null,
+    board: null,
+    draftStatus: null,
+    fetchStandings: realFetchStandings,
+  });
+  vi.restoreAllMocks();
 });
 
 function makePicks(count: number): BoardData["picks"] {
@@ -77,7 +79,7 @@ describe("DraftBoardModal next-pick derivation", () => {
       draftStatus: makeStatus({ latestPickN: 20 }),
     });
 
-    render(<DraftBoardModal draftId="d1" isOpen onOpenSeason={() => {}} onClose={() => {}} />);
+    render(<DraftBoardModal draftId="d1" onOpenSeason={() => {}} onClose={() => {}} />);
 
     expect(screen.getByTestId("next-pick-n").textContent).toBe("21");
   });
@@ -88,10 +90,39 @@ describe("DraftBoardModal next-pick derivation", () => {
       draftStatus: makeStatus({ latestPickN: 16 }),
     });
 
-    render(<DraftBoardModal draftId="d1" isOpen onOpenSeason={() => {}} onClose={() => {}} />);
+    render(<DraftBoardModal draftId="d1" onOpenSeason={() => {}} onClose={() => {}} />);
 
     // 16 picks made, single-pick region: round 2 (even/backward), pick 17
     // is posInRound 6 -> seat 10-6=4.
     expect(screen.getByTestId("next-pick-n").textContent).toBe("17");
+  });
+});
+
+describe("DraftBoardModal standings", () => {
+  it("fetches standings again after switching drafts, though the match count is the same", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => {}));
+    const fetchStandings = vi.fn(async () => {});
+    useDraftStore.setState({ activeDraft: "d1" });
+    useDraftStore.setState({
+      board: makeBoard({ phase: "playing" }),
+      draftStatus: makeStatus({ matchCount: 3 }),
+      fetchStandings,
+    });
+
+    render(<DraftBoardModal draftId="d1" onOpenSeason={() => {}} onClose={() => {}} />);
+    expect(fetchStandings).toHaveBeenCalledTimes(1);
+
+    // Switching clears the board, which unmounts the standings until the new
+    // draft's board arrives.
+    act(() => useDraftStore.setState({ activeDraft: "d2" }));
+    expect(screen.getByText("Loading draft board...")).toBeTruthy();
+    act(() =>
+      useDraftStore.setState({
+        board: makeBoard({ phase: "playing" }),
+        draftStatus: makeStatus({ matchCount: 3 }),
+      })
+    );
+
+    expect(fetchStandings).toHaveBeenCalledTimes(2);
   });
 });

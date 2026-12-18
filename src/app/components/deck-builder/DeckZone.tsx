@@ -52,7 +52,7 @@ interface DeckZoneProps {
   scryfallData: Map<string, ScryCard>;
   cardStats: Map<string, CardStats>;
   floatedCards: string[];
-  onRemoveFloat?: (cardName: string) => void;
+  onRemoveFloat: (cardName: string) => void;
   /** Cards cannot be dragged. */
   readOnly?: boolean;
 }

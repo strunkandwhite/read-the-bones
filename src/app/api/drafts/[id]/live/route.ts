@@ -14,7 +14,7 @@ export const GET = withApiErrors(
     const client = await getClient();
 
     // --- Change short-circuit ---
-    // Client sends ?since=<latestPickN>&sig=<metaSig> from its last successful response.
+    // Client sends ?since=<latestPickN>&sig=<sig> from the last full response it applied.
     // We run getLiveStateSig (cheap queries) to check if anything changed. If the
     // pick number and sig are both identical, return {unchanged:true} without running
     // the heavy board queries.

@@ -4,7 +4,7 @@ import { useCardStore } from "./cardStore";
 import type { CardStatsResponse } from "@/core/getCards";
 import type { DraftStatsResponse } from "@/core/getDraftStats";
 
-export interface HydrationProps {
+interface HydrationProps {
   cardData: CardStatsResponse;
   draftStats: DraftStatsResponse;
   completedDraftIds: string[];

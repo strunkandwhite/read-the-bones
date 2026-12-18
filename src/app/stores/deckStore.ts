@@ -162,10 +162,21 @@ export function isDeckOnScreen(): boolean {
   return board !== null && deckState.draftId === activeDraft && deckState.seat === selectedSeat;
 }
 
+/**
+ * Whether the viewer can change the deck on screen and its added cards: only
+ * their own deck, which has a draft only while a draft and seat are selected.
+ */
+export function canEditDeck({
+  deckView,
+  deckState,
+}: Pick<DeckStoreState, "deckView" | "deckState">): boolean {
+  return deckView === "own" && deckState.draftId !== "";
+}
+
 function changeFloats(change: (floats: string[]) => string[]): void {
-  const { deckView, floatedCards, deckState } = useDeckStore.getState();
-  // The own deck has a draft only while a draft and seat are selected.
-  if (deckView !== "own" || !deckState.draftId) return;
+  const state = useDeckStore.getState();
+  if (!canEditDeck(state)) return;
+  const { floatedCards, deckState } = state;
   const next = change(floatedCards);
   if (next === floatedCards) return;
   useDeckStore.setState({ floatedCards: next });

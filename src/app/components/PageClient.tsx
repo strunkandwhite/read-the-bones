@@ -36,7 +36,7 @@ const SeasonModal = dynamic(() => import("./season/SeasonModal").then((m) => m.S
 import { useHydration } from "../stores/hydration";
 import { useDraftStore } from "../stores/draftStore";
 import { useCardStore } from "../stores/cardStore";
-import { useMyDeckCardNames } from "../stores/selectors";
+import { useSeatDeckCardNames } from "../stores/selectors";
 
 export interface PageClientProps {
   initialCardData: CardStatsResponse;
@@ -80,7 +80,7 @@ export function PageClient({
   const selectCard = useCardStore((s) => s.selectCard);
   const boardPhase = useDraftStore((s) => s.board?.phase);
 
-  const myDeckCardNames = useMyDeckCardNames();
+  const seatDeckCardNames = useSeatDeckCardNames();
 
   const { seasonDate, openSeason, changeSeason, closeSeason } = useSeasonView();
 
@@ -159,8 +159,8 @@ export function PageClient({
   // Has no effect while no seat is selected.
   const deckFilteredCards = useMemo(() => {
     if (!deckFilterActive || selectedSeat === null) return searchFilteredCards;
-    return searchFilteredCards.filter((c) => myDeckCardNames.has(c.cardName));
-  }, [deckFilterActive, selectedSeat, searchFilteredCards, myDeckCardNames]);
+    return searchFilteredCards.filter((c) => seatDeckCardNames.has(c.cardName));
+  }, [deckFilterActive, selectedSeat, searchFilteredCards, seatDeckCardNames]);
 
   return (
     <div className="min-h-dvh bg-zinc-50 dark:bg-zinc-950">
@@ -429,7 +429,6 @@ export function PageClient({
         <DraftBoardModal
           draftId={activeDraft}
           draftName={cardData.draftMetadata[activeDraft]?.name}
-          isOpen={draftBoardOpen}
           onClose={() => setDraftBoardOpen(false)}
           onOpenSeason={handleOpenSeason}
         />
