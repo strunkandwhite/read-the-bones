@@ -149,6 +149,7 @@ describe("PageClient", () => {
       seatCardList: undefined,
       bannedCardNamesSet: undefined,
       displayCards: [],
+      searchMatchedCards: [],
       searchFilteredCards: [],
       availableCount: 0,
       drafts: [],
@@ -337,13 +338,15 @@ describe("PageClient", () => {
   describe("Deck Builder button on a phone", () => {
     const shownCards = () => screen.getByTestId("card-table").textContent;
 
-    async function renderWithSeat3() {
+    // Seat 3 picked Lightning Bolt, its only copy, and added Counterspell.
+    async function renderWithSeat3(overrides?: Partial<CardStatsResponse>) {
       const cardNames = ["Lightning Bolt", "Counterspell", "Brainstorm"];
       const props = makeTestProps({
         cards: cardNames.map((cardName) => ({
           ...makeTestProps().initialCardData.cards[0],
           cardName,
         })),
+        ...overrides,
       });
       const board = {
         latestPickN: 1,
@@ -371,7 +374,6 @@ describe("PageClient", () => {
         const body = String(input).includes("/live") ? board : props.initialCardData;
         return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
       });
-      localStorage.setItem("hideTaken", "false");
       localStorage.setItem("activeDraft", "draft-c");
       localStorage.setItem("selectedSeats", JSON.stringify({ "draft-c": 3 }));
       Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
@@ -392,13 +394,36 @@ describe("PageClient", () => {
 
     it("filters the table to the seat's picks and added cards, and back", async () => {
       await renderWithSeat3();
-      expect(shownCards()).toBe("Lightning Bolt,Counterspell,Brainstorm");
+      expect(useDraftStore.getState().hideTaken).toBe(true);
+      expect(shownCards()).toBe("Counterspell,Brainstorm");
 
       await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
       expect(shownCards()).toBe("Lightning Bolt,Counterspell");
 
       await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      expect(shownCards()).toBe("Counterspell,Brainstorm");
+    });
+
+    it("shows the seat's picks with Hide taken off too", async () => {
+      await renderWithSeat3();
+      await act(async () => useDraftStore.getState().setHideTaken(false));
       expect(shownCards()).toBe("Lightning Bolt,Counterspell,Brainstorm");
+
+      await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      expect(shownCards()).toBe("Lightning Bolt,Counterspell");
+    });
+
+    it("applies the search box to the seat's cards", async () => {
+      await renderWithSeat3();
+      await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      await act(async () => useCardStore.getState().setSearchQuery("bolt"));
+      expect(shownCards()).toBe("Lightning Bolt");
+    });
+
+    it("leaves banned cards out of the seat's cards", async () => {
+      await renderWithSeat3({ bannedCardNames: ["Counterspell"] });
+      await act(async () => screen.getByRole("button", { name: "Deck Builder" }).click());
+      expect(shownCards()).toBe("Lightning Bolt");
     });
 
     it("filters nothing once no seat is selected", async () => {
@@ -407,7 +432,7 @@ describe("PageClient", () => {
       expect(shownCards()).toBe("Lightning Bolt,Counterspell");
 
       await act(async () => useDraftStore.getState().setSelectedSeat(null));
-      expect(shownCards()).toBe("Lightning Bolt,Counterspell,Brainstorm");
+      expect(shownCards()).toBe("Counterspell,Brainstorm");
     });
   });
 });

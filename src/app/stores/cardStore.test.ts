@@ -87,6 +87,7 @@ function resetStores() {
     seatCardList: undefined,
     bannedCardNamesSet: undefined,
     displayCards: [],
+    searchMatchedCards: [],
     searchFilteredCards: [],
     availableCount: 0,
     drafts: [],
@@ -766,6 +767,26 @@ describe("cardStore — derived state", () => {
 
     const names = useCardStore.getState().searchFilteredCards.map((c) => c.cardName);
     expect(names).toEqual(["Lightning Bolt"]);
+  });
+
+  it("searchMatchedCards keeps taken cards that match the search and drops banned ones", () => {
+    useDraftStore.setState({ activeDraft: "d1", hideTaken: true, selectedSeat: 1 });
+
+    useCardStore.getState().hydrate(
+      {
+        ...EMPTY_CARD_DATA,
+        cards: [makeCard("Bolt"), makeCard("Path"), makeCard("Snap"), makeCard("Bolt Bend")],
+        cubeCopies: { Bolt: 1, Path: 1, Snap: 1, "Bolt Bend": 1 },
+        takenCards: [{ name: "Bolt", seat: 1 }],
+        bannedCardNames: ["Bolt Bend"],
+      },
+      EMPTY_DRAFT_STATS
+    );
+    useCardStore.getState().setSearchQuery("bo");
+
+    const { searchMatchedCards, searchFilteredCards } = useCardStore.getState();
+    expect(searchMatchedCards.map((c) => c.cardName)).toEqual(["Bolt"]);
+    expect(searchFilteredCards).toEqual([]);
   });
 
   it("availableCount excludes banned and taken cards (with front-face DFC check)", () => {

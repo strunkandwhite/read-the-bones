@@ -45,6 +45,7 @@ function resetStores() {
     seatCardList: undefined,
     bannedCardNamesSet: undefined,
     displayCards: [],
+    searchMatchedCards: [],
     searchFilteredCards: [],
     availableCount: 0,
     drafts: [],

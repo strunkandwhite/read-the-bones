@@ -83,6 +83,25 @@ test.describe("Mobile priority flow", () => {
     // anything overlays the button at its tap point.
     await add.click({ trial: true });
   });
+
+  test("the Deck Builder button shows the seat's picks while taken cards are hidden", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const rows = page.locator("tbody tr[data-index]");
+    const brainstorm = rows.filter({ hasText: "Brainstorm" });
+    await expect(rows.first()).toBeVisible();
+    await expect(brainstorm).toHaveCount(0);
+
+    const deckBuilder = page.getByRole("button", { name: "Deck Builder" });
+    await deckBuilder.click();
+    await expect(rows).toHaveCount(2);
+    await expect(brainstorm).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Cryptic Command" })).toHaveCount(1);
+
+    await deckBuilder.click();
+    await expect(brainstorm).toHaveCount(0);
+  });
 });
 
 test.describe("Season view on a phone", () => {

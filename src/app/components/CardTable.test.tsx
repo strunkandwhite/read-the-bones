@@ -96,6 +96,7 @@ beforeEach(() => {
     searchQuery: "",
     scryfallMatchNames: null,
     displayCards: [],
+    searchMatchedCards: [],
     searchFilteredCards: [],
     availableCount: 0,
     drafts: [],

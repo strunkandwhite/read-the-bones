@@ -73,6 +73,7 @@ export function PageClient({
   const clearSearch = useCardStore((s) => s.clearSearch);
   const setColorFilter = useCardStore((s) => s.setColorFilter);
   const searchFilteredCards = useCardStore((s) => s.searchFilteredCards);
+  const searchMatchedCards = useCardStore((s) => s.searchMatchedCards);
   const displayCards = useCardStore((s) => s.displayCards);
   const scryfallMatchNames = useCardStore((s) => s.scryfallMatchNames);
   const selectedDrafts = useDraftStore((s) => s.selectedDrafts);
@@ -156,11 +157,12 @@ export function PageClient({
   );
 
   // When deck filter is active (mobile), show only picked and added cards.
-  // Has no effect while no seat is selected.
+  // It starts from the search matches before Hide taken, since every pick is
+  // a taken card. Has no effect while no seat is selected.
   const deckFilteredCards = useMemo(() => {
     if (!deckFilterActive || selectedSeat === null) return searchFilteredCards;
-    return searchFilteredCards.filter((c) => seatDeckCardNames.has(c.cardName));
-  }, [deckFilterActive, selectedSeat, searchFilteredCards, seatDeckCardNames]);
+    return searchMatchedCards.filter((c) => seatDeckCardNames.has(c.cardName));
+  }, [deckFilterActive, selectedSeat, searchFilteredCards, searchMatchedCards, seatDeckCardNames]);
 
   return (
     <div className="min-h-dvh bg-zinc-50 dark:bg-zinc-950">

@@ -178,6 +178,10 @@ interface CardStoreState {
   seatCardList: string[] | undefined;
   bannedCardNamesSet: Set<string> | undefined;
   displayCards: EnrichedCardStats[];
+  // Unbanned cards matching the search, taken or not. The deck filter on phones
+  // reads this: a seat's own picks are taken cards, and must show anyway.
+  searchMatchedCards: EnrichedCardStats[];
+  // searchMatchedCards less fully taken cards while Hide taken is on.
   searchFilteredCards: EnrichedCardStats[];
   availableCount: number;
   drafts: DraftListItem[];
@@ -295,29 +299,32 @@ function recompute() {
     bannedCardNamesSet = new Set(cardData.bannedCardNames);
   }
 
-  // displayCards
-  let displayCards = cardData.cards;
+  let unbannedCards = cardData.cards;
   if (bannedCardNamesSet) {
-    displayCards = displayCards.filter((c) => {
+    unbannedCards = unbannedCards.filter((c) => {
       if (bannedCardNamesSet!.has(c.cardName)) return false;
       const frontFace = getFrontFace(c.cardName);
       return frontFace ? !bannedCardNamesSet!.has(frontFace) : true;
     });
   }
-  if (hideTaken && takenCardNamesSet) {
-    displayCards = displayCards.filter((c) => !takenCardNamesSet!.has(c.cardName));
-  }
 
-  // searchFilteredCards
-  let searchFilteredCards: EnrichedCardStats[];
+  // searchMatchedCards
+  let searchMatchedCards: EnrichedCardStats[];
   if (scryfallMatchNames) {
-    searchFilteredCards = displayCards.filter((c) => scryfallMatchNames.has(c.cardName));
+    searchMatchedCards = unbannedCards.filter((c) => scryfallMatchNames.has(c.cardName));
   } else if (searchQuery.trim()) {
     const q = searchQuery.trim().toLowerCase();
-    searchFilteredCards = displayCards.filter((c) => c.cardName.toLowerCase().includes(q));
+    searchMatchedCards = unbannedCards.filter((c) => c.cardName.toLowerCase().includes(q));
   } else {
-    searchFilteredCards = displayCards;
+    searchMatchedCards = unbannedCards;
   }
+
+  // displayCards + searchFilteredCards: the same lists less fully taken cards, when hidden
+  const hiddenCardNames = hideTaken ? takenCardNamesSet : undefined;
+  const withoutHidden = (cards: EnrichedCardStats[]) =>
+    hiddenCardNames ? cards.filter((c) => !hiddenCardNames.has(c.cardName)) : cards;
+  const displayCards = withoutHidden(unbannedCards);
+  const searchFilteredCards = withoutHidden(searchMatchedCards);
 
   // availableCount (cube minus taken minus banned)
   let availableCount = 0;
@@ -351,6 +358,7 @@ function recompute() {
     seatCardList,
     bannedCardNamesSet,
     displayCards,
+    searchMatchedCards,
     searchFilteredCards,
     availableCount,
     drafts,
@@ -393,6 +401,7 @@ export const useCardStore = create<CardStoreState>()(
     seatCardList: undefined,
     bannedCardNamesSet: undefined,
     displayCards: [],
+    searchMatchedCards: [],
     searchFilteredCards: [],
     availableCount: 0,
     drafts: [],
