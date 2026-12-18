@@ -60,9 +60,7 @@ describe("deck load ordering", () => {
         return json({
           latestPickN: 9,
           nextSeat: null,
-          recentPicks: [],
           matchCount: 0,
-          totalMatches: 0,
           picks: [
             {
               pickN: 1,
@@ -88,9 +86,7 @@ describe("deck load ordering", () => {
         return json({
           latestPickN: picks.length,
           nextSeat: null,
-          recentPicks: [],
           matchCount: 0,
-          totalMatches: 0,
           picks: picks.map((p, i) => ({
             pickN: i + 1,
             seat: p.seat,

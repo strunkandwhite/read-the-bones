@@ -240,41 +240,6 @@ export async function getStandings(
 // Draft Board Pick Queries
 // ============================================================================
 
-/**
- * Get the latest pick number for a draft.
- * Returns 0 if no picks have been made.
- */
-export async function getLatestPickNumber(client: Client, draftId: string): Promise<number> {
-  const result = await client.execute({
-    sql: "SELECT COALESCE(MAX(pick_n), 0) as latest FROM pick_events WHERE draft_id = ?",
-    args: [draftId],
-  });
-  return result.rows[0].latest as number;
-}
-
-/**
- * Get the N most recent picks for a draft, newest first.
- */
-export async function getRecentPicks(
-  client: Client,
-  draftId: string,
-  limit: number
-): Promise<Array<{ pickN: number; seat: number; cardName: string }>> {
-  const result = await client.execute({
-    sql: `SELECT pe.pick_n, pe.seat, c.name as card_name
-          FROM pick_events pe
-          JOIN cards c ON c.card_id = pe.card_id
-          WHERE pe.draft_id = ?
-          ORDER BY pe.pick_n DESC LIMIT ?`,
-    args: [draftId, limit],
-  });
-  return result.rows.map((r) => ({
-    pickN: r.pick_n as number,
-    seat: r.seat as number,
-    cardName: r.card_name as string,
-  }));
-}
-
 export interface PickWithCardDetails {
   pickN: number;
   seat: number;
@@ -333,36 +298,26 @@ export async function getPicksWithCardDetails(
 /**
  * Compute a cheap state signature for the /live short-circuit.
  *
- * Returns a combined snapshot of: latest pick number, draft phase, match count,
- * and seat display names. The caller (route) assembles these into the "sig"
- * string that the client echoes back on subsequent polls. If everything is
+ * Returns the latest pick number and a "sig" of the draft's phase and match
+ * count, which the client echoes back on subsequent polls. If both are
  * identical on the next poll, the route can skip the heavy board queries.
  */
 export async function getLiveStateSig(
   client: Client,
   draftId: string
 ): Promise<{ latestPickN: number; sig: string }> {
-  // These three reads are mutually independent, so all of them can be issued
-  // as one round trip instead of three serial ones.
-  const [pickResult, metaResult, namesResult] = await Promise.all([
-    // Fetch latest pick number
+  // The two reads are independent, so they are issued as one round trip.
+  const [pickResult, metaResult] = await Promise.all([
     client.execute({
       sql: "SELECT COALESCE(MAX(pick_n), 0) as latest FROM pick_events WHERE draft_id = ?",
       args: [draftId],
     }),
 
-    // Fetch phase + match count in one query
+    // Phase + match count in one query
     client.execute({
       sql: `SELECT d.phase,
                    (SELECT COUNT(*) FROM match_events WHERE draft_id = d.draft_id) AS match_count
             FROM drafts d WHERE d.draft_id = ?`,
-      args: [draftId],
-    }),
-
-    // Seat names are fetched separately: SQLite/libSQL doesn't support ORDER BY
-    // inside GROUP_CONCAT, and the sig must be deterministic across polls.
-    client.execute({
-      sql: `SELECT COALESCE(display_name, '') AS name FROM seat_tokens WHERE draft_id = ? ORDER BY seat`,
       args: [draftId],
     }),
   ]);
@@ -372,12 +327,10 @@ export async function getLiveStateSig(
   const meta = metaResult.rows[0];
   const phase = (meta?.phase as string | null) ?? "";
   const matchCount = (meta?.match_count as number | null) ?? 0;
-  const seatNamesCsv = namesResult.rows.map((r) => r.name as string).join(":");
 
-  // Compose sig: pipe-delimited so it's unambiguous to compare as a string.
-  // A changed seat name changes seatNamesCsv; a phase change changes phase; a new match
-  // changes matchCount; a new pick changes latestPickN (checked separately).
-  const sig = `${phase}|${matchCount}|${seatNamesCsv}`;
+  // Pipe-delimited so it's unambiguous to compare as a string. A new pick
+  // changes latestPickN, which the route compares separately.
+  const sig = `${phase}|${matchCount}`;
 
   return { latestPickN, sig };
 }

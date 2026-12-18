@@ -5,7 +5,7 @@
   "latestPickN": 22,
   "nextSeat": 3,
   "matchCount": 0,
-  "totalMatches": 45,
+  "doublePickAfterRound": null,
   "bannedCards": [],
   "seatNames": {
     "1": "Bob",
@@ -19,11 +19,6 @@
     "9": "Ivan",
     "10": "Judy"
   },
-  "recentPicks": [
-    { "pickN": 22, "seat": 2, "cardName": "Snapcaster Mage", "oracleId": "snapcaster-mage-id", "colorIdentity": ["U"], "manaCost": "{1}{U}" },
-    { "pickN": 21, "seat": 1, "cardName": "Mother of Runes", "oracleId": "mother-of-runes-id", "colorIdentity": ["W"], "manaCost": "{W}" },
-    { "pickN": 20, "seat": 1, "cardName": "Elspeth, Knight-Errant", "oracleId": "elspeth-knight-errant-id", "colorIdentity": ["W"], "manaCost": "{2}{W}{W}" }
-  ],
   "picks": [
     { "pickN": 1, "seat": 1, "cardName": "Sol Ring", "oracleId": "sol-ring-id", "colorIdentity": [], "manaCost": "{1}" },
     { "pickN": 2, "seat": 2, "cardName": "Mana Crypt", "oracleId": "mana-crypt-id", "colorIdentity": [], "manaCost": "{0}" },
@@ -47,5 +42,7 @@
     { "pickN": 20, "seat": 1, "cardName": "Elspeth, Knight-Errant", "oracleId": "elspeth-knight-errant-id", "colorIdentity": ["W"], "manaCost": "{2}{W}{W}" },
     { "pickN": 21, "seat": 1, "cardName": "Mother of Runes", "oracleId": "mother-of-runes-id", "colorIdentity": ["W"], "manaCost": "{W}" },
     { "pickN": 22, "seat": 2, "cardName": "Snapcaster Mage", "oracleId": "snapcaster-mage-id", "colorIdentity": ["U"], "manaCost": "{1}{U}" }
-  ]
+  ],
+  "redactedSeats": [],
+  "liveSig": "drafting|0"
 }

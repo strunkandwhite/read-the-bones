@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
-import type { BoardData, LiveDraftStatus } from "@/app/stores/draftStore";
+import type { BoardData, DraftStatus } from "@/app/stores/draftStore";
 import { useDraftStore } from "@/app/stores/draftStore";
 import { MatchMatrix } from "./MatchMatrix";
 import { StandingsTable } from "./StandingsTable";
 
 interface StandingsSectionProps {
   board: BoardData;
-  status: LiveDraftStatus | null;
+  status: DraftStatus | null;
 }
 
-function DraftProgress({ board, status }: { board: BoardData; status: LiveDraftStatus | null }) {
+function DraftProgress({ board, status }: { board: BoardData; status: DraftStatus | null }) {
   if (!status || board.phase !== "drafting") return null;
 
   const nextPickNumber = (status.latestPickN ?? 0) + 1;
@@ -49,13 +49,7 @@ export function StandingsSection({ board, status }: StandingsSectionProps) {
   return <StandingsAndResults board={board} status={status} />;
 }
 
-function StandingsAndResults({
-  board,
-  status,
-}: {
-  board: BoardData;
-  status: LiveDraftStatus | null;
-}) {
+function StandingsAndResults({ board, status }: { board: BoardData; status: DraftStatus | null }) {
   const standings = useDraftStore((s) => s.standings);
   const standingsMatches = useDraftStore((s) => s.standingsMatches);
   const standingsLoading = useDraftStore((s) => s.standingsLoading);

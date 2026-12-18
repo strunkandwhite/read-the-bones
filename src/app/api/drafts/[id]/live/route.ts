@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClient } from "@/core/db/client";
 import { getNextPick } from "@/core/snakeDraft";
-import { getLiveStateSig, getRecentPicks, getPicksWithCardDetails } from "@/core/db/queries/picks";
+import { getLiveStateSig, getPicksWithCardDetails } from "@/core/db/queries/picks";
 import { getSeatDisplayNames } from "@/core/db/queries/seatNames";
 import { getMatchCount } from "@/core/db/queries/matches";
 import { getDraftMeta } from "@/core/db/queries/drafts";
@@ -24,7 +24,7 @@ export const GET = withApiErrors(
 
     const { latestPickN: currentPickN, sig: currentSig } = await getLiveStateSig(client, draftId);
 
-    // If getLiveStateSig found no draft (sig would be "||"), the draft-not-found check
+    // If getLiveStateSig found no draft (sig would be "|0"), the draft-not-found check
     // below (via getDraftMeta) will still handle it correctly.
     if (
       sinceParam !== null &&
@@ -44,12 +44,11 @@ export const GET = withApiErrors(
     // Use display names (original casing) for the API response
     const bannedCards = meta.bannedCardsDisplay;
 
-    // Opt-outs no longer gate the pick queries (redaction now happens at ingest
-    // time), but the seat list still drives the pod sheet's [REDACTED] cells.
-    // It has no dependency on the other reads below, so it joins their Promise.all.
-    const [optedOutSeats, recentPicks, seatNames, matchCount, picks] = await Promise.all([
+    // Redaction happens at ingest, so the pick queries take no opt-out list; the
+    // seat list drives the pod sheet's [REDACTED] cells. It has no dependency on
+    // the other reads below, so it joins their Promise.all.
+    const [optedOutSeats, seatNames, matchCount, picks] = await Promise.all([
       getOptedOutSeats(client, draftId),
-      getRecentPicks(client, draftId, 10),
       getSeatDisplayNames(client, draftId),
       getMatchCount(client, draftId),
       getPicksWithCardDetails(client, draftId),
@@ -58,7 +57,6 @@ export const GET = withApiErrors(
     const next = picksPerPlayer
       ? getNextPick(currentPickN, numSeats, picksPerPlayer, meta.doublePickAfterRound)
       : null;
-    const totalMatches = (numSeats * (numSeats - 1)) / 2;
 
     return NextResponse.json(
       {
@@ -68,10 +66,8 @@ export const GET = withApiErrors(
         doublePickAfterRound: meta.doublePickAfterRound,
         latestPickN: currentPickN,
         nextSeat: next?.seat ?? null,
-        recentPicks,
         seatNames,
         matchCount,
-        totalMatches,
         picks,
         bannedCards,
         // Seat-level flag for the pod sheet: cells for opted-out seats render
@@ -80,12 +76,11 @@ export const GET = withApiErrors(
         // nothing is redacted. Not part of getLiveStateSig's sig: because this
         // field isn't in the signature, an opt-out recorded mid-draft does not
         // change the sig, so a polling client keeps short-circuiting and does not
-        // see the new redactedSeats until some other change (a pick, a seat-name
-        // change, a phase change) breaks the short-circuit for an unrelated reason.
+        // see the new redactedSeats until some other change (a pick, a match, a
+        // phase change) breaks the short-circuit for an unrelated reason.
         redactedSeats: [...optedOutSeats].sort((a, b) => a - b),
-        // Client echoes latestPickN + sig back on subsequent polls for the change short-circuit.
-        // Including sig in the response avoids the client having to recompute the server's
-        // SQL-derived seat-names string.
+        // Client echoes latestPickN + sig back on subsequent polls for the change
+        // short-circuit. The sig is opaque to the client, which stores and echoes it.
         liveSig: currentSig,
       },
       { headers: { "Cache-Control": "no-cache" } }

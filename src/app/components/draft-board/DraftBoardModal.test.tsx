@@ -5,14 +5,14 @@
  * count. Once opted-out seats' picks stop being stored (ingest-time
  * redaction), `pick_n` gets gaps and `.length` undercounts — the pod view
  * would highlight the wrong seat on the clock. `latestPickN`
- * (MAX(pick_n), from liveDraftStatus) is robust to those gaps and is what
+ * (MAX(pick_n), from draftStatus) is robust to those gaps and is what
  * `getNextPick` must be given as its "picks made so far" argument.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 import { DraftBoardModal } from "./DraftBoardModal";
 import { useDraftStore } from "@/app/stores/draftStore";
-import type { BoardData, LiveDraftStatus } from "@/app/stores/draftStore";
+import type { BoardData, DraftStatus } from "@/app/stores/draftStore";
 
 // Child components are irrelevant to the next-pick derivation under test —
 // mock them out so the modal renders without their own data requirements,
@@ -55,13 +55,11 @@ function makeBoard(overrides: Partial<BoardData> = {}): BoardData {
   };
 }
 
-function makeStatus(overrides: Partial<LiveDraftStatus> = {}): LiveDraftStatus {
+function makeStatus(overrides: Partial<DraftStatus> = {}): DraftStatus {
   return {
     latestPickN: 16,
     nextSeat: null,
-    recentPicks: [],
     matchCount: 0,
-    totalMatches: 0,
     ...overrides,
   };
 }
@@ -76,7 +74,7 @@ describe("DraftBoardModal next-pick derivation", () => {
     // (round 2, even/backward, posInRound 6 -> seat 4).
     useDraftStore.setState({
       board: makeBoard({ picks: makePicks(16) }),
-      liveDraftStatus: makeStatus({ latestPickN: 20 }),
+      draftStatus: makeStatus({ latestPickN: 20 }),
     });
 
     render(<DraftBoardModal draftId="d1" isOpen onOpenSeason={() => {}} onClose={() => {}} />);
@@ -87,7 +85,7 @@ describe("DraftBoardModal next-pick derivation", () => {
   it("matches board.picks.length when there are no opted-out seats (sanity check)", () => {
     useDraftStore.setState({
       board: makeBoard({ picks: makePicks(16) }),
-      liveDraftStatus: makeStatus({ latestPickN: 16 }),
+      draftStatus: makeStatus({ latestPickN: 16 }),
     });
 
     render(<DraftBoardModal draftId="d1" isOpen onOpenSeason={() => {}} onClose={() => {}} />);

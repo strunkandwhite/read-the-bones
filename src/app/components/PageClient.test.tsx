@@ -125,7 +125,7 @@ describe("PageClient", () => {
       completedDraftIds: [],
       hydrated: false,
       dataVersion: 0,
-      liveDraftStatus: null,
+      draftStatus: null,
       board: null,
       poolAsOfDraft: null,
       syncStatus: { lastSyncedAt: "0", syncInProgress: false, activeDrafts: [] },
@@ -343,9 +343,7 @@ describe("PageClient", () => {
       const board = {
         latestPickN: 1,
         nextSeat: null,
-        recentPicks: [],
         matchCount: 0,
-        totalMatches: 6,
         picks: [
           {
             pickN: 1,
@@ -376,8 +374,9 @@ describe("PageClient", () => {
       await act(async () => {
         render(<PageClient {...props} />);
       });
+      // Hydrating the stored draft starts polling it; wait for that poll's board.
       await act(async () => {
-        await useDraftStore.getState().refreshNow();
+        await vi.waitFor(() => expect(useDraftStore.getState().board).not.toBeNull());
         useDeckStore.setState({ floatedCards: ["Counterspell"] });
       });
     }

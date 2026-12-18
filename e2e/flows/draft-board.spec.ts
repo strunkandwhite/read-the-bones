@@ -57,17 +57,6 @@ test.describe("Draft board", () => {
           manaCost: "{1}{G}",
         },
       ],
-      recentPicks: [
-        {
-          pickN: 23,
-          seat: 3,
-          cardName: "Sylvan Library",
-          oracleId: "sylvan-library-id",
-          colorIdentity: ["G"],
-          manaCost: "{1}{G}",
-        },
-        ...liveBoardFixture.recentPicks,
-      ],
     };
 
     // Override live route to return updated board on 2nd+ call

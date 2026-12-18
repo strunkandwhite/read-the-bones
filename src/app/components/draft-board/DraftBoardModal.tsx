@@ -32,7 +32,7 @@ export function DraftBoardModal({
 }: DraftBoardModalProps) {
   // Draft store
   const board = useDraftStore((s) => s.board);
-  const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
+  const draftStatus = useDraftStore((s) => s.draftStatus);
   const pollFailed = useDraftStore((s) => s.pollFailed);
 
   // Card store
@@ -53,7 +53,7 @@ export function DraftBoardModal({
 
   const nextPick = board
     ? getNextPick(
-        liveDraftStatus?.latestPickN ?? board.picks.length,
+        draftStatus?.latestPickN ?? board.picks.length,
         board.numSeats,
         board.picksPerPlayer,
         board.doublePickAfterRound
@@ -138,7 +138,7 @@ export function DraftBoardModal({
                 <DraftBoardMatrix
                   board={board}
                   nextPickN={nextPick?.pickNumber ?? null}
-                  latestPickN={liveDraftStatus?.latestPickN ?? null}
+                  latestPickN={draftStatus?.latestPickN ?? null}
                 />
               </CollapsibleSection>
               <div className="shrink-0">
@@ -146,7 +146,7 @@ export function DraftBoardModal({
                   title={phase === "drafting" ? "Draft Progress" : "Standings & Match Results"}
                   storageKey="draftBoardCollapsed:results"
                 >
-                  <StandingsSection board={board} status={liveDraftStatus} />
+                  <StandingsSection board={board} status={draftStatus} />
                 </CollapsibleSection>
               </div>
             </>

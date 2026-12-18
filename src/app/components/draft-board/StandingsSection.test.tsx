@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup } from "@testing-library/react";
 import { StandingsSection } from "./StandingsSection";
 import { useDraftStore } from "@/app/stores/draftStore";
-import type { BoardData, LiveDraftStatus } from "@/app/stores/draftStore";
+import type { BoardData, DraftStatus } from "@/app/stores/draftStore";
 
 const board: BoardData = {
   picks: [],
@@ -16,13 +16,11 @@ const board: BoardData = {
   redactedSeats: [],
 };
 
-function statusWithMatchCount(matchCount: number): LiveDraftStatus {
+function statusWithMatchCount(matchCount: number): DraftStatus {
   return {
     latestPickN: 90,
     nextSeat: null,
-    recentPicks: [],
     matchCount,
-    totalMatches: 1,
   };
 }
 

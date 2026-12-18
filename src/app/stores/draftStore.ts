@@ -22,13 +22,11 @@ export interface MatchRecord {
   seat2Wins: number;
 }
 
-export interface LiveDraftStatus {
-  // Fields unique to liveDraftStatus (not present in BoardData)
+export interface DraftStatus {
+  // Fields unique to draftStatus (not present in BoardData)
   latestPickN: number;
   nextSeat: number | null;
-  recentPicks: { pickN: number; seat: number; cardName: string }[];
   matchCount: number;
-  totalMatches: number;
 }
 
 export interface BoardData {
@@ -59,6 +57,19 @@ export interface BoardData {
   redactedSeats: number[];
 }
 
+/** Body of GET /api/drafts/[id]/live: the full board, or `unchanged` when the echoed signature is current. */
+type LiveResponse = { unchanged: true } | LiveBoardResponse;
+
+interface LiveBoardResponse extends BoardData, DraftStatus {
+  liveSig: string;
+}
+
+/** Body of GET /api/drafts/[id]/standings. */
+interface StandingsResponse {
+  standings?: unknown[];
+  matches?: unknown[];
+}
+
 export type ActiveDraftInfo = { id: string; numSeats: number };
 
 interface SyncStatusData {
@@ -86,26 +97,17 @@ interface DraftState {
 
   // Polling / data
   //
-  // Two separate change signals let subscribers react with the right scope:
-  //   pickVersion  — a live pick landed (latestPickN advanced). Card data may
-  //                  change (taken cards). Draft-stats do NOT change — they cover
-  //                  completed drafts only.  Task 21 will stop triggering
-  //                  fetchCardData here once card data is derived client-side.
-  //   dataVersion  — ingestion/sync data changed (lastSyncedAt advanced). Both
-  //                  card data AND draft-stats must be refetched.
-  //
-  // Seat-name changes do NOT bump either version — board consumers already
-  // receive updated names directly from the poll response.
-  pickVersion: number;
+  // dataVersion bumps when ingestion/sync data changed (lastSyncedAt advanced):
+  // card data and draft-stats must both be refetched. Picks and seat names
+  // arrive in board itself, so they do not bump it.
   dataVersion: number;
-  pollCount: number;
-  liveDraftStatus: LiveDraftStatus | null;
+  draftStatus: DraftStatus | null;
   board: BoardData | null;
   poolAsOfDraft: string | null;
   syncStatus: SyncStatusData;
-  // Minimal staleness signal: true when the last /live poll failed (network or
-  // non-ok response). Reset to false on next successful poll. Components may
-  // show a subtle indicator when this is true.
+  // Minimal staleness signal: true when the last applied /live poll failed
+  // (network or non-ok response). Any successful poll, unchanged included,
+  // resets it. Components may show a subtle indicator when this is true.
   pollFailed: boolean;
 
   // Standings — fetched from /api/drafts/[id]/standings, keyed on matchCount.
@@ -142,7 +144,6 @@ interface DraftState {
   // Polling actions
   startPolling: () => void;
   stopPolling: () => void;
-  refreshNow: () => Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -151,22 +152,35 @@ interface DraftState {
 
 export const POLL_INTERVAL_MS = 10_000;
 
+/**
+ * Orders the responses to one kind of request by when each request started:
+ * a response is applied only if it started after the last one applied, so a
+ * slow response can never overwrite a newer one that finished first.
+ */
+function createRequestOrder() {
+  let started = 0;
+  let lastApplied = 0;
+  return {
+    start: () => ++started,
+    /** True, recording the request as applied, if it started after the last applied one. */
+    claim: (request: number) => {
+      if (request <= lastApplied) return false;
+      lastApplied = request;
+      return true;
+    },
+  };
+}
+
 let pollInterval: ReturnType<typeof setInterval> | null = null;
-let prevPickN = -1; // -1 = no previous data (first poll)
+let livePolls = createRequestOrder();
+let standingsRequests = createRequestOrder();
 let prevSyncedAt = "0";
 let syncPollCounter = 0;
 
-// Fetch-generation counter: each poll fetch captures the generation at START.
-// refreshNow() bumps the generation so any interval response that was in-flight
-// before the refreshNow fetch is considered stale and discarded by applyPollResults.
-// This prevents a slow interval response from regressing liveDraftStatus/board to
-// pre-pick data after a faster refreshNow response has already committed newer state.
-let fetchGeneration = 0;
-let appliedGeneration = -1;
-
-// Last acknowledged /live state signature, echoed back to the server as ?since=&sig=
-// for the change short-circuit. null means "no previous successful response" (first
-// poll or draft switch) — ensures the first poll always fetches the full payload.
+// Signature of the board on screen, echoed back to the server as ?since=&sig=
+// for the change short-circuit. Written only together with board, from the same
+// applied response. null means no board yet (first poll or draft switch), so
+// the next poll fetches the full payload.
 let lastLiveSig: { pickN: number; sig: string } | null = null;
 
 // Visibility-change listener reference — stored so it can be removed in
@@ -175,11 +189,10 @@ let visibilityHandler: (() => void) | null = null;
 
 /** Reset module-scoped polling state (for tests). */
 export function _resetPollingState() {
-  prevPickN = -1;
+  livePolls = createRequestOrder();
+  standingsRequests = createRequestOrder();
   prevSyncedAt = "0";
   syncPollCounter = 0;
-  fetchGeneration = 0;
-  appliedGeneration = -1;
   lastLiveSig = null;
   if (pollInterval) {
     clearInterval(pollInterval);
@@ -212,171 +225,142 @@ function getStoredSeat(draftId: string | null): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Fetch helpers
+// Polling
 // ---------------------------------------------------------------------------
 
-async function fetchPollData(draftId: string, generation: number) {
+interface PollResponse {
+  /** null when the /live request failed with a non-ok status. */
+  live: LiveResponse | null;
+  /** null on the polls that skip sync-status, or when it failed. */
+  sync: SyncStatusData | null;
+}
+
+async function fetchPollData(draftId: string): Promise<PollResponse> {
   // Only fetch sync-status every 3rd poll cycle (~30s) since it rarely changes
   syncPollCounter++;
   const shouldFetchSync = syncPollCounter % 3 === 0;
 
-  // Build the /live URL with change short-circuit params if we have a prior sig.
-  // The server runs two cheap queries and returns {unchanged:true} when nothing moved,
-  // avoiding the heavy board queries on the common idle-poll path.
+  // With a prior signature the server runs two cheap queries and returns
+  // {unchanged:true} when nothing moved, skipping the heavy board queries on
+  // the common idle-poll path.
   let liveUrl = `/api/drafts/${draftId}/live`;
   if (lastLiveSig !== null) {
     liveUrl += `?since=${lastLiveSig.pickN}&sig=${encodeURIComponent(lastLiveSig.sig)}`;
   }
 
-  const fetches: [Promise<Response>, Promise<Response> | null] = [
-    fetch(liveUrl),
-    shouldFetchSync ? fetch("/api/sync-status") : null,
-  ];
+  const liveRequest = fetch(liveUrl);
+  const syncRequest = shouldFetchSync ? fetch("/api/sync-status") : null;
 
-  const liveRes = await fetches[0];
-  const syncRes = fetches[1] ? await fetches[1] : null;
+  const liveRes = await liveRequest;
+  const syncRes = syncRequest ? await syncRequest : null;
 
-  let liveData = null;
-  let syncData: SyncStatusData | null = null;
-
-  const liveFailed = !liveRes.ok;
-  if (liveRes.ok) {
-    const json = (await liveRes.json()) as Record<string, unknown>;
-    // Server returns {unchanged:true} when nothing changed — treat as a no-op.
-    // Do NOT update lastLiveSig (it's already current), and return null liveData
-    // so applyPollResults skips the board/status update and generation counters
-    // are not bumped wrongly. pollFailed is also not set (response was 200 ok).
-    if (!json.unchanged) {
-      liveData = json;
-    }
-  }
-  if (syncRes?.ok) {
-    syncData = await syncRes.json();
-  }
-
-  return { liveData, syncData, generation, liveFailed };
+  const live = liveRes.ok ? ((await liveRes.json()) as LiveResponse) : null;
+  const sync = syncRes?.ok ? ((await syncRes.json()) as SyncStatusData) : null;
+  return { live, sync };
 }
 
-function applyPollResults(
-  liveData: Record<string, unknown> | null,
-  syncData: SyncStatusData | null,
-  generation: number
-) {
-  // Discard responses from a generation older than the last applied generation.
-  // This prevents a slow interval response that started before a refreshNow() call
-  // from overwriting the newer state that refreshNow already committed.
-  if (generation < appliedGeneration) return;
-  appliedGeneration = generation;
+function applyLiveBoard(live: LiveBoardResponse) {
+  const status: DraftStatus = {
+    latestPickN: live.latestPickN,
+    nextSeat: live.nextSeat,
+    matchCount: live.matchCount,
+  };
 
-  const state = useDraftStore.getState();
-  let versionBump = false;
+  const board: BoardData = {
+    picks: live.picks,
+    numSeats: live.numSeats,
+    picksPerPlayer: live.picksPerPlayer,
+    doublePickAfterRound: live.doublePickAfterRound,
+    phase: live.phase,
+    seatNames: live.seatNames,
+    bannedCards: live.bannedCards,
+    redactedSeats: live.redactedSeats,
+  };
 
-  if (liveData) {
-    const status: LiveDraftStatus = {
-      latestPickN: liveData.latestPickN as number,
-      nextSeat: liveData.nextSeat as number | null,
-      recentPicks: liveData.recentPicks as LiveDraftStatus["recentPicks"],
-      matchCount: liveData.matchCount as number,
-      totalMatches: liveData.totalMatches as number,
-    };
+  lastLiveSig = { pickN: live.latestPickN, sig: live.liveSig };
 
-    const board: BoardData = {
-      picks: liveData.picks as BoardData["picks"],
-      numSeats: liveData.numSeats as number,
-      picksPerPlayer: liveData.picksPerPlayer as number,
-      doublePickAfterRound: (liveData.doublePickAfterRound as number | null) ?? null,
-      phase: liveData.phase as string,
-      seatNames: liveData.seatNames as Record<string, string>,
-      bannedCards: liveData.bannedCards as string[],
-      // Defensive fallback: an old cached response predating this field
-      // should not leave downstream consumers with `undefined` where the
-      // type promises an array.
-      redactedSeats: (liveData.redactedSeats as number[] | undefined) ?? [],
-    };
+  // Compare-before-set: keep previous object references when content is identical
+  // so subscribers that use reference equality (e.g. selectors, React memoization)
+  // don't re-render on idle polls where nothing actually changed.
+  const prev = useDraftStore.getState();
+  const nextStatus: DraftStatus =
+    prev.draftStatus !== null &&
+    status.latestPickN === prev.draftStatus.latestPickN &&
+    status.nextSeat === prev.draftStatus.nextSeat &&
+    status.matchCount === prev.draftStatus.matchCount
+      ? prev.draftStatus
+      : status;
 
-    // Detect pick changes. prevPickN === -1 means "first poll, no previous data" —
-    // skip the version bump to avoid double-fetching card data (SSR hydration already
-    // provided initial data). Subsequent changes (including 0→1) correctly bump.
-    // prevPickN must never regress: only advance it when the incoming value is higher
-    // (or equal on first poll), ensuring stale responses that slipped through the
-    // generation guard (same-generation concurrent fetches) can't roll back state.
-    const incomingPickN = status.latestPickN as number;
-    let pickBump = false;
-    if (incomingPickN !== prevPickN) {
-      if (prevPickN !== -1 && incomingPickN > prevPickN) pickBump = true;
-      if (incomingPickN > prevPickN || prevPickN === -1) prevPickN = incomingPickN;
-    }
+  const nextBoard: BoardData =
+    prev.board !== null &&
+    board.phase === prev.board.phase &&
+    board.numSeats === prev.board.numSeats &&
+    board.picksPerPlayer === prev.board.picksPerPlayer &&
+    board.doublePickAfterRound === prev.board.doublePickAfterRound &&
+    JSON.stringify(board.picks) === JSON.stringify(prev.board.picks) &&
+    JSON.stringify(board.seatNames) === JSON.stringify(prev.board.seatNames) &&
+    JSON.stringify(board.bannedCards) === JSON.stringify(prev.board.bannedCards) &&
+    JSON.stringify(board.redactedSeats) === JSON.stringify(prev.board.redactedSeats)
+      ? prev.board
+      : board;
 
-    // Seat-name changes are intentionally NOT bumped into any version signal.
-    // Board consumers receive updated seat names directly from the poll response
-    // — no card or stats refetch is needed for a rename.
+  const stateUpdate: Partial<DraftState> = {};
+  if (nextStatus !== prev.draftStatus) stateUpdate.draftStatus = nextStatus;
+  if (nextBoard !== prev.board) stateUpdate.board = nextBoard;
+  useDraftStore.setState(stateUpdate);
+}
 
-    // Capture the server's state sig so the next poll can send it back for the
-    // change short-circuit. The sig is opaque to the client — we store it and
-    // echo it without recomputing.
-    const liveSig = liveData.liveSig as string | undefined;
-    if (liveSig !== undefined) {
-      lastLiveSig = { pickN: incomingPickN, sig: liveSig };
-    }
-
-    // Compare-before-set: keep previous object references when content is identical
-    // so subscribers that use reference equality (e.g. selectors, React memoization)
-    // don't re-render on idle polls where nothing actually changed.
-    const prev = useDraftStore.getState();
-    const nextStatus: LiveDraftStatus =
-      prev.liveDraftStatus !== null &&
-      status.latestPickN === prev.liveDraftStatus.latestPickN &&
-      status.nextSeat === prev.liveDraftStatus.nextSeat &&
-      status.matchCount === prev.liveDraftStatus.matchCount &&
-      status.totalMatches === prev.liveDraftStatus.totalMatches &&
-      JSON.stringify(status.recentPicks) === JSON.stringify(prev.liveDraftStatus.recentPicks)
-        ? prev.liveDraftStatus
-        : status;
-
-    const nextBoard: BoardData =
-      prev.board !== null &&
-      board.phase === prev.board.phase &&
-      board.numSeats === prev.board.numSeats &&
-      board.picksPerPlayer === prev.board.picksPerPlayer &&
-      board.doublePickAfterRound === prev.board.doublePickAfterRound &&
-      JSON.stringify(board.picks) === JSON.stringify(prev.board.picks) &&
-      JSON.stringify(board.seatNames) === JSON.stringify(prev.board.seatNames) &&
-      JSON.stringify(board.bannedCards) === JSON.stringify(prev.board.bannedCards) &&
-      JSON.stringify(board.redactedSeats) === JSON.stringify(prev.board.redactedSeats)
-        ? prev.board
-        : board;
-
-    const stateUpdate: Partial<typeof state> = { pollCount: prev.pollCount + 1 };
-    if (nextStatus !== prev.liveDraftStatus) stateUpdate.liveDraftStatus = nextStatus;
-    if (nextBoard !== prev.board) stateUpdate.board = nextBoard;
-    useDraftStore.setState(stateUpdate);
-
-    if (pickBump) {
-      useDraftStore.setState({ pickVersion: state.pickVersion + 1 });
-    }
+function applySyncStatus(sync: SyncStatusData) {
+  const versionBump = prevSyncedAt !== "0" && sync.lastSyncedAt !== prevSyncedAt;
+  prevSyncedAt = sync.lastSyncedAt;
+  // Only replace syncStatus reference when content has changed (stable reference avoids
+  // spurious subscription fires for unchanged sync data on the every-3rd-cycle path).
+  const prevSyncStatus = useDraftStore.getState().syncStatus;
+  if (
+    sync.lastSyncedAt !== prevSyncStatus.lastSyncedAt ||
+    sync.syncInProgress !== prevSyncStatus.syncInProgress ||
+    JSON.stringify(sync.activeDrafts) !== JSON.stringify(prevSyncStatus.activeDrafts) ||
+    sync.ingestionHash !== prevSyncStatus.ingestionHash
+  ) {
+    useDraftStore.setState({ syncStatus: sync });
   }
-
-  if (syncData) {
-    if (prevSyncedAt !== "0" && syncData.lastSyncedAt !== prevSyncedAt) {
-      versionBump = true;
-    }
-    prevSyncedAt = syncData.lastSyncedAt;
-    // Only replace syncStatus reference when content has changed (stable reference avoids
-    // spurious subscription fires for unchanged sync data on the every-3rd-cycle path).
-    const prevSyncStatus = useDraftStore.getState().syncStatus;
-    if (
-      syncData.lastSyncedAt !== prevSyncStatus.lastSyncedAt ||
-      syncData.syncInProgress !== prevSyncStatus.syncInProgress ||
-      JSON.stringify(syncData.activeDrafts) !== JSON.stringify(prevSyncStatus.activeDrafts) ||
-      syncData.ingestionHash !== prevSyncStatus.ingestionHash
-    ) {
-      useDraftStore.setState({ syncStatus: syncData });
-    }
-  }
-
+  // After syncStatus: cardStore refetches on dataVersion and reads the new
+  // ingestionHash from syncStatus.
   if (versionBump) {
-    useDraftStore.setState({ dataVersion: state.dataVersion + 1 });
+    useDraftStore.setState((s) => ({ dataVersion: s.dataVersion + 1 }));
   }
+}
+
+/**
+ * The one polling path. A response is applied only if the draft it was asked
+ * for is still on screen and no later-started poll has been applied, so a slow
+ * response can never overwrite a newer one, pollFailed included.
+ */
+async function poll(): Promise<void> {
+  const draftId = useDraftStore.getState().activeDraft;
+  if (!draftId) return;
+  const request = livePolls.start();
+
+  let response: PollResponse | null;
+  try {
+    response = await fetchPollData(draftId);
+  } catch {
+    response = null;
+  }
+
+  if (useDraftStore.getState().activeDraft !== draftId || !livePolls.claim(request)) return;
+
+  // A network error, or a non-ok /live, marks the board stale so the UI can
+  // show a subtle indicator.
+  const live = response?.live ?? null;
+  useDraftStore.setState({ pollFailed: live === null });
+  if (live !== null && !("unchanged" in live)) applyLiveBoard(live);
+  if (response?.sync) applySyncStatus(response.sync);
+}
+
+function restartPollInterval() {
+  if (pollInterval) clearInterval(pollInterval);
+  pollInterval = setInterval(() => void poll(), POLL_INTERVAL_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -392,10 +376,8 @@ export const useDraftStore = create<DraftState>()(
     hideTaken: true,
     completedDraftIds: [],
     hydrated: false,
-    pickVersion: 0,
     dataVersion: 0,
-    pollCount: 0,
-    liveDraftStatus: null,
+    draftStatus: null,
     board: null,
     poolAsOfDraft: null,
     syncStatus: { lastSyncedAt: "0", syncInProgress: false, activeDrafts: [] },
@@ -411,39 +393,40 @@ export const useDraftStore = create<DraftState>()(
     fetchStandings: async () => {
       const { activeDraft } = get();
       if (!activeDraft) return;
+      const request = standingsRequests.start();
 
       set({ standingsLoading: true });
+      let data: StandingsResponse | null = null;
       try {
         const res = await fetch(`/api/drafts/${activeDraft}/standings`);
-        if (res.ok) {
-          const data = (await res.json()) as { standings?: unknown[]; matches?: unknown[] };
-          if (get().activeDraft !== activeDraft) return;
-          if (Array.isArray(data.standings)) {
-            set({
-              standings: data.standings.map((row: unknown) => {
-                const r = row as Record<string, unknown>;
-                return {
-                  seat: r.seat as number,
-                  matchWins: (r.matchWins ?? 0) as number,
-                  matchLosses: (r.matchLosses ?? 0) as number,
-                  gameWins: (r.gameWins ?? 0) as number,
-                  gameLosses: (r.gameLosses ?? 0) as number,
-                  omwPct: (r.omwPct as number | null) ?? null,
-                  ogwPct: (r.ogwPct as number | null) ?? null,
-                } satisfies StandingsRow;
-              }),
-            });
-          }
-          if (Array.isArray(data.matches)) {
-            set({ standingsMatches: data.matches as MatchRecord[] });
-          }
-        }
+        if (res.ok) data = (await res.json()) as StandingsResponse;
       } catch {
         /* ignore network errors */
       }
-      // A response for a draft that is no longer on screen changes nothing,
-      // including the loading flag of the draft that is.
-      if (get().activeDraft === activeDraft) set({ standingsLoading: false });
+      // A response for a draft that is no longer on screen, or older than one
+      // already shown, changes nothing, including the loading flag.
+      if (get().activeDraft !== activeDraft || !standingsRequests.claim(request)) return;
+
+      if (Array.isArray(data?.standings)) {
+        set({
+          standings: data.standings.map((row: unknown) => {
+            const r = row as Record<string, unknown>;
+            return {
+              seat: r.seat as number,
+              matchWins: (r.matchWins ?? 0) as number,
+              matchLosses: (r.matchLosses ?? 0) as number,
+              gameWins: (r.gameWins ?? 0) as number,
+              gameLosses: (r.gameLosses ?? 0) as number,
+              omwPct: (r.omwPct as number | null) ?? null,
+              ogwPct: (r.ogwPct as number | null) ?? null,
+            } satisfies StandingsRow;
+          }),
+        });
+      }
+      if (Array.isArray(data?.matches)) {
+        set({ standingsMatches: data.matches as MatchRecord[] });
+      }
+      set({ standingsLoading: false });
     },
 
     getEffectivePoolAsOfDraft: () => {
@@ -537,38 +520,13 @@ export const useDraftStore = create<DraftState>()(
       const { activeDraft } = get();
       if (!activeDraft) return;
 
-      // Fetch immediately
-      const doFetch = async () => {
-        const { activeDraft: currentDraft } = useDraftStore.getState();
-        if (!currentDraft) return;
-        // Capture the generation at the START of the fetch so a concurrent
-        // refreshNow() that bumps the generation will make this response stale.
-        const gen = fetchGeneration;
-        try {
-          const { liveData, syncData, liveFailed } = await fetchPollData(currentDraft, gen);
-          if (useDraftStore.getState().activeDraft !== currentDraft) return;
-          // Update stale flag based on whether the live fetch succeeded
-          if (liveFailed) {
-            useDraftStore.setState({ pollFailed: true });
-          } else if (liveData) {
-            useDraftStore.setState({ pollFailed: false });
-          }
-          applyPollResults(liveData, syncData, gen);
-        } catch {
-          // Mark as stale so the UI can show a subtle indicator
-          useDraftStore.setState({ pollFailed: true });
-        }
-      };
-
-      doFetch();
-
-      if (pollInterval) clearInterval(pollInterval);
-      pollInterval = setInterval(doFetch, POLL_INTERVAL_MS);
+      void poll();
+      restartPollInterval();
 
       // Register a visibility listener if the environment supports it and one is
       // not already registered. When the tab is hidden we stop the interval to
       // avoid burning requests while the user isn't watching; when it becomes
-      // visible again we run an immediate refresh and restart the interval.
+      // visible again we poll at once and restart the interval.
       if (
         typeof document !== "undefined" &&
         typeof document.addEventListener === "function" &&
@@ -581,13 +539,11 @@ export const useDraftStore = create<DraftState>()(
               pollInterval = null;
             }
           } else {
-            // Visible again — refresh immediately then resume the interval.
             // Only act when an activeDraft is still selected (the user may have
             // navigated away or cleared the draft while the tab was hidden).
             if (useDraftStore.getState().activeDraft) {
-              void useDraftStore.getState().refreshNow();
-              if (pollInterval) clearInterval(pollInterval);
-              pollInterval = setInterval(doFetch, POLL_INTERVAL_MS);
+              void poll();
+              restartPollInterval();
             }
           }
         };
@@ -611,20 +567,6 @@ export const useDraftStore = create<DraftState>()(
         visibilityHandler = null;
       }
     },
-
-    refreshNow: async () => {
-      const { activeDraft } = get();
-      if (!activeDraft) return;
-      // Bump the generation so any in-flight interval fetch becomes stale.
-      const gen = ++fetchGeneration;
-      try {
-        const { liveData, syncData } = await fetchPollData(activeDraft, gen);
-        if (get().activeDraft !== activeDraft) return;
-        applyPollResults(liveData, syncData, gen);
-      } catch {
-        // Silently ignore
-      }
-    },
   }))
 );
 
@@ -636,7 +578,6 @@ useDraftStore.subscribe(
   (state) => state.activeDraft,
   (activeDraft) => {
     useDraftStore.getState().stopPolling();
-    prevPickN = -1;
     lastLiveSig = null; // draft switched — never reuse a sig from the previous draft
     // Drop everything scoped to the draft we just left. Consumers derive taken
     // cards and the pick matrix from board, added cards wait for it before
@@ -644,7 +585,7 @@ useDraftStore.subscribe(
     // the previous draft's cards to this draft's seat.
     useDraftStore.setState({
       board: null,
-      liveDraftStatus: null,
+      draftStatus: null,
       standings: [],
       standingsMatches: [],
       standingsLoading: false,

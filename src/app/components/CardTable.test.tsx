@@ -73,7 +73,7 @@ beforeEach(() => {
     completedDraftIds: [],
     hydrated: true,
     dataVersion: 0,
-    liveDraftStatus: null,
+    draftStatus: null,
     board: null,
     poolAsOfDraft: null,
     syncStatus: { lastSyncedAt: "0", syncInProgress: false, activeDrafts: [] },
@@ -245,13 +245,11 @@ function draftBoard(overrides: Record<string, unknown> = {}) {
   } as unknown as NonNullable<ReturnType<typeof useDraftStore.getState>["board"]>;
 }
 
-function liveStatus(latestPickN: number) {
+function statusAtPick(latestPickN: number) {
   return {
     latestPickN,
     nextSeat: null,
-    recentPicks: [],
     matchCount: 0,
-    totalMatches: 0,
   };
 }
 
@@ -293,7 +291,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     useDraftStore.setState({
       selectedSeat: 6,
       board: draftBoard({ numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 }),
-      liveDraftStatus: liveStatus(4),
+      draftStatus: statusAtPick(4),
     });
 
     render(<CardTable cards={cards} />);
@@ -311,7 +309,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     useDraftStore.setState({
       selectedSeat: 10,
       board: draftBoard({ numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 }),
-      liveDraftStatus: liveStatus(9),
+      draftStatus: statusAtPick(9),
     });
 
     render(<CardTable cards={cards} />);
@@ -326,7 +324,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     useDraftStore.setState({
       selectedSeat: 6,
       board: draftBoard({ numSeats: 10, picksPerPlayer: 45, doublePickAfterRound: 25 }),
-      liveDraftStatus: liveStatus(0),
+      draftStatus: statusAtPick(0),
     });
     useCardStore.setState({ timingPickOverride: 5 });
 
@@ -407,7 +405,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     useDraftStore.setState({
       selectedSeat: 1,
       board: draftBoard({ numSeats: 8, picksPerPlayer: 30, doublePickAfterRound: null }),
-      liveDraftStatus: liveStatus(0),
+      draftStatus: statusAtPick(0),
     });
 
     render(<CardTable cards={cards} />);
@@ -432,7 +430,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     useDraftStore.setState({
       selectedSeat: 1,
       board: draftBoard({ numSeats: 2, picksPerPlayer: 2, doublePickAfterRound: null }),
-      liveDraftStatus: liveStatus(3),
+      draftStatus: statusAtPick(3),
     });
 
     render(<CardTable cards={[tableCardFixture("Early Bird", 5)]} />);
@@ -445,7 +443,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
     useDraftStore.setState({
       selectedSeat: null,
       board: draftBoard({ numSeats: 0, picksPerPlayer: null, doublePickAfterRound: null }),
-      liveDraftStatus: liveStatus(10),
+      draftStatus: statusAtPick(10),
     });
 
     render(<CardTable cards={cards} />);
@@ -479,7 +477,7 @@ describe("CardTable usual range and gone columns (dev-only)", () => {
           manaCost: "",
         })),
       }),
-      liveDraftStatus: liveStatus(20),
+      draftStatus: statusAtPick(20),
     });
 
     render(<CardTable cards={cards} />);

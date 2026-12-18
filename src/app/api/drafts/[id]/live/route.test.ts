@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET } from "./route";
 import { NextRequest } from "next/server";
+import type { Client, InStatement } from "@libsql/client";
+import { createMemDb, insertDraft, insertMatch, insertPickEvent } from "@/core/db/__tests__/testDb";
 
 const mockExecute = vi.fn();
 vi.mock("@/core/db/client", () => ({
@@ -8,11 +10,9 @@ vi.mock("@/core/db/client", () => ({
 }));
 
 const mockGetLiveStateSig = vi.fn();
-const mockGetRecentPicks = vi.fn();
 const mockGetPicksWithCardDetails = vi.fn();
 vi.mock("@/core/db/queries/picks", () => ({
   getLiveStateSig: (...args: unknown[]) => mockGetLiveStateSig(...args),
-  getRecentPicks: (...args: unknown[]) => mockGetRecentPicks(...args),
   getPicksWithCardDetails: (...args: unknown[]) => mockGetPicksWithCardDetails(...args),
 }));
 
@@ -40,7 +40,7 @@ function makeRequest(url: string, headers?: Record<string, string>) {
 }
 
 /** Default sig returned by getLiveStateSig when nothing is "cached" by the client */
-const DEFAULT_SIG = { latestPickN: 3, sig: "drafting|0|Alice" };
+const DEFAULT_SIG = { latestPickN: 3, sig: "drafting|0" };
 
 /** Minimal draft meta mock for getDraftMeta (mockExecute-based) */
 function mockDraftMeta(overrides: Record<string, unknown> = {}) {
@@ -76,7 +76,6 @@ describe("GET /api/drafts/[id]/live", () => {
         },
       ],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([{ pickN: 3, seat: 3, cardName: "Counterspell" }]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice" });
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([
@@ -102,11 +101,8 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.picksPerPlayer).toBe(5);
     expect(body.latestPickN).toBe(3);
     expect(body.nextSeat).toBe(4);
-    expect(body.recentPicks).toHaveLength(1);
-    expect(body.recentPicks[0].cardName).toBe("Counterspell");
     expect(body.seatNames).toEqual({ "1": "Alice" });
     expect(body.matchCount).toBe(0);
-    expect(body.totalMatches).toBe(45);
     // Board fields
     expect(body.picks).toHaveLength(1);
     expect(body.picks[0].cardName).toBe("Lightning Bolt");
@@ -114,11 +110,24 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.bannedCards).toEqual([]);
     // Sig included for short-circuit
     expect(body.liveSig).toBe(DEFAULT_SIG.sig);
+    expect(Object.keys(body).sort()).toEqual([
+      "bannedCards",
+      "doublePickAfterRound",
+      "latestPickN",
+      "liveSig",
+      "matchCount",
+      "nextSeat",
+      "numSeats",
+      "phase",
+      "picks",
+      "picksPerPlayer",
+      "redactedSeats",
+      "seatNames",
+    ]);
   });
 
   it("returns the player names and nothing per-seat, even with an old seat header", async () => {
     mockDraftMeta();
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice", "3": "Carol" });
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -137,8 +146,8 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("returns 404 for unknown draft", async () => {
-    // getLiveStateSig runs first; sig "||" means no draft found — getDraftMeta returns []
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "||" });
+    // getLiveStateSig runs first; sig "|0" means no draft found — getDraftMeta returns []
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "|0" });
     mockExecute.mockResolvedValueOnce({ rows: [] });
 
     const res = await GET(makeRequest("http://localhost:3000/api/drafts/nope/live"), {
@@ -149,7 +158,7 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("sets no-cache header", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0" });
     mockExecute.mockResolvedValueOnce({
       rows: [
         {
@@ -160,7 +169,6 @@ describe("GET /api/drafts/[id]/live", () => {
         },
       ],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -173,7 +181,7 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("parses banned cards correctly", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0" });
     mockExecute.mockResolvedValueOnce({
       rows: [
         {
@@ -184,7 +192,6 @@ describe("GET /api/drafts/[id]/live", () => {
         },
       ],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -198,7 +205,7 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("returns null nextSeat when picksPerPlayer is null", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "setup|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "setup|0" });
     mockExecute.mockResolvedValueOnce({
       rows: [
         {
@@ -209,7 +216,6 @@ describe("GET /api/drafts/[id]/live", () => {
         },
       ],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -224,7 +230,7 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("getOptedOutSeats is called once to populate redactedSeats, independent of pick queries", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0" });
     mockExecute.mockResolvedValueOnce({
       rows: [
         {
@@ -236,7 +242,6 @@ describe("GET /api/drafts/[id]/live", () => {
       ],
     });
     mockGetOptedOutSeats.mockResolvedValueOnce(new Set([3]));
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -246,16 +251,13 @@ describe("GET /api/drafts/[id]/live", () => {
     });
 
     expect(mockGetOptedOutSeats).toHaveBeenCalledTimes(1);
-    // Pick queries no longer take an opted-out-seats argument
-    expect(mockGetRecentPicks).toHaveBeenCalledWith(expect.anything(), "test", 10);
     expect(mockGetPicksWithCardDetails).toHaveBeenCalledWith(expect.anything(), "test");
   });
 
   it("returns redactedSeats for a draft with opt-outs", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0" });
     mockDraftMeta();
     mockGetOptedOutSeats.mockResolvedValue(new Set([5]));
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -267,10 +269,9 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("returns an empty array when nothing is redacted", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0" });
     mockDraftMeta();
     mockGetOptedOutSeats.mockResolvedValue(new Set());
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -282,12 +283,11 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("sorts redactedSeats ascending regardless of Set insertion order", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 0, sig: "drafting|0" });
     mockDraftMeta();
     // Insertion order deliberately descending — catches an implementation that
     // returns [...optedOutSeats] without sorting.
     mockGetOptedOutSeats.mockResolvedValue(new Set([7, 3, 5]));
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -303,8 +303,8 @@ describe("GET /api/drafts/[id]/live", () => {
   // -------------------------------------------------------------------------
 
   it("returns {unchanged:true} when client echoes matching since+sig and skips heavy queries", async () => {
-    // Server state: pickN=5, sig="drafting|2|Alice:Bob"
-    const currentSig = "drafting|2|Alice:Bob";
+    // Server state: pickN=5, sig="drafting|2"
+    const currentSig = "drafting|2";
     mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: currentSig });
 
     // Client echoes the exact same values
@@ -321,23 +321,19 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-cache");
     // Heavy queries must NOT have been called
     expect(mockExecute).not.toHaveBeenCalled();
-    expect(mockGetRecentPicks).not.toHaveBeenCalled();
     expect(mockGetPicksWithCardDetails).not.toHaveBeenCalled();
     expect(mockGetMatchCount).not.toHaveBeenCalled();
     expect(mockGetSeatDisplayNames).not.toHaveBeenCalled();
   });
 
-  it("does NOT short-circuit when since matches but sig differs (seat name change)", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|2|Alice:Charlie" });
-    mockExecute.mockResolvedValueOnce({
-      rows: [{ phase: "drafting", num_seats: 4, picks_per_player: 5, banned_cards: null }],
-    });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
-    mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice", "2": "Charlie" });
+  it("answers a signature in any other format with the full board", async () => {
+    // A tab left open across a deploy keeps echoing the format it was first given.
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|2" });
+    mockDraftMeta();
+    mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice", "2": "Bob" });
     mockGetMatchCount.mockResolvedValueOnce(2);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
 
-    // Client sends the OLD sig (before the name change)
     const res = await GET(
       makeRequest(
         `http://localhost:3000/api/drafts/test/live?since=5&sig=${encodeURIComponent("drafting|2|Alice:Bob")}`
@@ -348,19 +344,17 @@ describe("GET /api/drafts/[id]/live", () => {
 
     expect(res.status).toBe(200);
     expect(body.unchanged).toBeUndefined();
-    expect(body.seatNames).toEqual({ "1": "Alice", "2": "Charlie" });
-    // Heavy queries were called
+    expect(body.liveSig).toBe("drafting|2");
     expect(mockGetPicksWithCardDetails).toHaveBeenCalledTimes(1);
   });
 
   it("does NOT short-circuit when sig matches but pick number advanced", async () => {
-    const sig = "drafting|2|Alice";
+    const sig = "drafting|2";
     // Server now has pickN=6; client sent since=5
     mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 6, sig });
     mockExecute.mockResolvedValueOnce({
       rows: [{ phase: "drafting", num_seats: 4, picks_per_player: 5, banned_cards: null }],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice" });
     mockGetMatchCount.mockResolvedValueOnce(2);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -380,18 +374,17 @@ describe("GET /api/drafts/[id]/live", () => {
 
   it("does NOT short-circuit when sig differs due to phase change", async () => {
     // sig changed because phase changed from drafting → playing
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 45, sig: "playing|0|Alice" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 45, sig: "playing|0" });
     mockExecute.mockResolvedValueOnce({
       rows: [{ phase: "playing", num_seats: 4, picks_per_player: 5, banned_cards: null }],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice" });
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
 
     const res = await GET(
       makeRequest(
-        `http://localhost:3000/api/drafts/test/live?since=45&sig=${encodeURIComponent("drafting|0|Alice")}`
+        `http://localhost:3000/api/drafts/test/live?since=45&sig=${encodeURIComponent("drafting|0")}`
       ),
       { params: Promise.resolve({ id: "test" }) }
     );
@@ -404,18 +397,17 @@ describe("GET /api/drafts/[id]/live", () => {
 
   it("does NOT short-circuit when sig differs due to match count increase", async () => {
     // matchCount went from 0 to 1
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 45, sig: "drafting|1|Alice" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 45, sig: "drafting|1" });
     mockExecute.mockResolvedValueOnce({
       rows: [{ phase: "drafting", num_seats: 4, picks_per_player: 5, banned_cards: null }],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({ "1": "Alice" });
     mockGetMatchCount.mockResolvedValueOnce(1);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
 
     const res = await GET(
       makeRequest(
-        `http://localhost:3000/api/drafts/test/live?since=45&sig=${encodeURIComponent("drafting|0|Alice")}`
+        `http://localhost:3000/api/drafts/test/live?since=45&sig=${encodeURIComponent("drafting|0")}`
       ),
       { params: Promise.resolve({ id: "test" }) }
     );
@@ -427,11 +419,10 @@ describe("GET /api/drafts/[id]/live", () => {
   });
 
   it("does NOT short-circuit when no since/sig params are provided (first poll)", async () => {
-    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|0|" });
+    mockGetLiveStateSig.mockResolvedValueOnce({ latestPickN: 5, sig: "drafting|0" });
     mockExecute.mockResolvedValueOnce({
       rows: [{ phase: "drafting", num_seats: 4, picks_per_player: 5, banned_cards: null }],
     });
-    mockGetRecentPicks.mockResolvedValueOnce([]);
     mockGetSeatDisplayNames.mockResolvedValueOnce({});
     mockGetMatchCount.mockResolvedValueOnce(0);
     mockGetPicksWithCardDetails.mockResolvedValueOnce([]);
@@ -445,6 +436,73 @@ describe("GET /api/drafts/[id]/live", () => {
     expect(body.unchanged).toBeUndefined();
     expect(body.latestPickN).toBe(5);
     // Full payload includes liveSig for client to cache
-    expect(body.liveSig).toBe("drafting|0|");
+    expect(body.liveSig).toBe("drafting|0");
+  });
+});
+
+// The cases above stub the signature. These read it from a real database, so
+// they pin which changes the short-circuit notices.
+describe("GET /api/drafts/[id]/live — short-circuit against a database", () => {
+  let db: Client;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    db = await createMemDb();
+    await insertDraft(db, "d1", { phase: "playing", numSeats: 4 });
+    await insertPickEvent(db, "d1", 1, 1, 101);
+
+    const picks =
+      await vi.importActual<typeof import("@/core/db/queries/picks")>("@/core/db/queries/picks");
+    const matches = await vi.importActual<typeof import("@/core/db/queries/matches")>(
+      "@/core/db/queries/matches"
+    );
+    mockExecute.mockImplementation((statement: InStatement) => db.execute(statement));
+    mockGetLiveStateSig.mockImplementation(picks.getLiveStateSig);
+    mockGetMatchCount.mockImplementation(matches.getMatchCount);
+    mockGetPicksWithCardDetails.mockResolvedValue([]);
+    mockGetSeatDisplayNames.mockResolvedValue({});
+    mockGetOptedOutSeats.mockResolvedValue(new Set<number>());
+  });
+
+  /** Polls the way the client does: echoing the previous full response's pick and signature. */
+  async function poll(previous?: { latestPickN: number; liveSig: string }) {
+    const query = previous
+      ? `?since=${previous.latestPickN}&sig=${encodeURIComponent(previous.liveSig)}`
+      : "";
+    const res = await GET(makeRequest(`http://localhost:3000/api/drafts/d1/live${query}`), {
+      params: Promise.resolve({ id: "d1" }),
+    });
+    return res.json();
+  }
+
+  it("short-circuits a repeated poll", async () => {
+    const first = await poll();
+    expect(first.liveSig).toBe("playing|0");
+
+    expect(await poll(first)).toEqual({ unchanged: true });
+    expect(await poll(first)).toEqual({ unchanged: true });
+  });
+
+  it("answers in full after a new match", async () => {
+    const first = await poll();
+
+    await insertMatch(db, "d1", 1, 2, 2, 1);
+
+    const next = await poll(first);
+    expect(next.matchCount).toBe(1);
+    expect(await poll(next)).toEqual({ unchanged: true });
+  });
+
+  it("answers in full after a phase change", async () => {
+    const first = await poll();
+
+    await db.execute({
+      sql: "UPDATE drafts SET phase = 'complete' WHERE draft_id = ?",
+      args: ["d1"],
+    });
+
+    const next = await poll(first);
+    expect(next.phase).toBe("complete");
+    expect(await poll(next)).toEqual({ unchanged: true });
   });
 });

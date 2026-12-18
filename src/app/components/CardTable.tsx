@@ -74,7 +74,7 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   const timingModel = useCardStore((s) => s.timingModel);
   const board = useDraftStore((s) => s.board);
   const selectedSeat = useDraftStore((s) => s.selectedSeat);
-  const liveDraftStatus = useDraftStore((s) => s.liveDraftStatus);
+  const draftStatus = useDraftStore((s) => s.draftStatus);
 
   // Gone-by-next-pick is state-dependent: it starts from the draft's
   // current pick while drafting, pick 1 (a draft-start priority board)
@@ -86,13 +86,12 @@ export function CardTable({ cards, onCardClick }: CardTableProps) {
   // array undercounts by the number of redacted picks while pick_n keeps
   // its structural gaps. latestPickN (MAX(pick_n), robust to gaps) is the
   // correct source; board.picks.length is only a fallback for the moment
-  // board is populated before liveDraftStatus (both are set together from
+  // board is populated before draftStatus (both are set together from
   // the same /live response, so in practice they never diverge).
   const timingPickOverride = useCardStore((s) => s.timingPickOverride);
   const isDrafting = board?.phase === "drafting" && Array.isArray(board.picks);
   const currentPick =
-    timingPickOverride ??
-    (isDrafting ? (liveDraftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
+    timingPickOverride ?? (isDrafting ? (draftStatus?.latestPickN ?? board!.picks.length) + 1 : 1);
 
   // The window comes from the active draft's own settings: pods differ in
   // seat count and length. A draft that has not been configured yet (a sheet

@@ -22,7 +22,7 @@ interface DraftBoardMatrixProps {
   board: BoardData;
   nextPickN: number | null;
   /**
-   * Furthest global pick position reached so far (from liveDraftStatus, not
+   * Furthest global pick position reached so far (from draftStatus, not
    * derived from board.picks — an opted-out seat's picks never get a stored
    * row, so board.picks.length under-counts). Used to tell a redacted seat's
    * already-drafted cell (show "[REDACTED]") from a not-yet-reached one

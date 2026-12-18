@@ -1,11 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Client } from "@libsql/client";
-import {
-  getLatestPickNumber,
-  getRecentPicks,
-  getPicksWithCardDetails,
-  getLiveStateSig,
-} from "./picks";
+import { getPicksWithCardDetails, getLiveStateSig } from "./picks";
 import {
   createMemDb,
   insertDraft,
@@ -22,74 +17,6 @@ function createMockClient() {
 vi.mock("../client", () => ({
   getClient: vi.fn(() => Promise.resolve({ execute: vi.fn() })),
 }));
-
-describe("getLatestPickNumber", () => {
-  let client: ReturnType<typeof createMockClient>;
-  beforeEach(() => {
-    client = createMockClient();
-  });
-
-  it("returns the latest pick number", async () => {
-    client.execute.mockResolvedValueOnce({ rows: [{ latest: 15 }] });
-
-    const result = await getLatestPickNumber(client, "draft-1");
-
-    expect(result).toBe(15);
-    expect(client.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sql: expect.stringContaining("MAX(pick_n)"),
-        args: ["draft-1"],
-      })
-    );
-  });
-
-  it("returns 0 when no picks exist", async () => {
-    client.execute.mockResolvedValueOnce({ rows: [{ latest: 0 }] });
-
-    const result = await getLatestPickNumber(client, "draft-1");
-
-    expect(result).toBe(0);
-  });
-});
-
-describe("getRecentPicks", () => {
-  let client: ReturnType<typeof createMockClient>;
-  beforeEach(() => {
-    client = createMockClient();
-  });
-
-  it("returns recent picks in descending order", async () => {
-    client.execute.mockResolvedValueOnce({
-      rows: [
-        { pick_n: 3, seat: 3, card_name: "Dark Ritual" },
-        { pick_n: 2, seat: 2, card_name: "Counterspell" },
-        { pick_n: 1, seat: 1, card_name: "Lightning Bolt" },
-      ],
-    });
-
-    const result = await getRecentPicks(client, "draft-1", 10);
-
-    expect(result).toEqual([
-      { pickN: 3, seat: 3, cardName: "Dark Ritual" },
-      { pickN: 2, seat: 2, cardName: "Counterspell" },
-      { pickN: 1, seat: 1, cardName: "Lightning Bolt" },
-    ]);
-    expect(client.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sql: expect.stringContaining("ORDER BY pe.pick_n DESC LIMIT ?"),
-        args: ["draft-1", 10],
-      })
-    );
-  });
-
-  it("returns empty array when no picks", async () => {
-    client.execute.mockResolvedValueOnce({ rows: [] });
-
-    const result = await getRecentPicks(client, "draft-1", 5);
-
-    expect(result).toEqual([]);
-  });
-});
 
 describe("getPicksWithCardDetails", () => {
   let client: ReturnType<typeof createMockClient>;
@@ -179,21 +106,16 @@ describe("getPicksWithCardDetails", () => {
 // ---------------------------------------------------------------------------
 // getLiveStateSig
 //
-// These tests execute the production SQL against an in-memory libsql database
-// rather than mocking client.execute — a mocked version of this suite let a
-// dialect error (GROUP_CONCAT ... ORDER BY, a MySQL-ism) ship and 500 every
-// /live request in production.
+// These tests run the production SQL against an in-memory libsql database
+// rather than mocking client.execute, so a SQL dialect error fails here
+// instead of on every /live request.
 // ---------------------------------------------------------------------------
 
-// Seeds a draft that exercises all three inputs to the sig at once: a pick
-// history (latestPickN), phase + a match (phase|matchCount), and multiple
-// named seats (seatNamesCsv).
+// Seeds a draft that exercises every input to the sig at once: a pick
+// history (latestPickN) and phase + a match (phase|matchCount).
 async function seedDraftForSig(): Promise<Client> {
   const db = await createMemDb();
   await insertDraft(db, "d1", { phase: "drafting" });
-  await insertSeatToken(db, "d1", 1, { displayName: "Alice" });
-  await insertSeatToken(db, "d1", 2, { displayName: "Bob" });
-  await insertSeatToken(db, "d1", 3, { displayName: "Carol" });
   await insertMatch(db, "d1", 1, 2, 2, 1);
   for (let pickN = 1; pickN <= 5; pickN++) {
     await insertPickEvent(db, "d1", pickN, ((pickN - 1) % 3) + 1, 100 + pickN);
@@ -202,7 +124,7 @@ async function seedDraftForSig(): Promise<Client> {
 }
 
 describe("getLiveStateSig", () => {
-  it("returns latestPickN and a composite sig from phase+matchCount+seatNames", async () => {
+  it("returns latestPickN and a sig of phase and match count", async () => {
     const db = await createMemDb();
     await insertDraft(db, "draft-1", { phase: "drafting" });
     await insertSeatToken(db, "draft-1", 1, { displayName: "Alice" });
@@ -216,28 +138,16 @@ describe("getLiveStateSig", () => {
     const result = await getLiveStateSig(db, "draft-1");
 
     expect(result.latestPickN).toBe(7);
-    expect(result.sig).toBe("drafting|2|Alice:Bob");
+    expect(result.sig).toBe("drafting|2");
   });
 
-  it("returns pickN=0 and empty-ish sig when the draft does not exist", async () => {
+  it("returns pickN=0 and an empty phase when the draft does not exist", async () => {
     const db = await createMemDb();
 
     const result = await getLiveStateSig(db, "draft-1");
 
     expect(result.latestPickN).toBe(0);
-    expect(result.sig).toBe("|0|");
-  });
-
-  it("orders seat names by seat regardless of insertion order, with '' for unnamed seats", async () => {
-    const db = await createMemDb();
-    await insertDraft(db, "draft-1", { phase: "drafting" });
-    await insertSeatToken(db, "draft-1", 3, { displayName: null });
-    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice" });
-    await insertSeatToken(db, "draft-1", 2, { displayName: "Bob" });
-
-    const result = await getLiveStateSig(db, "draft-1");
-
-    expect(result.sig).toBe("drafting|0|Alice:Bob:");
+    expect(result.sig).toBe("|0");
   });
 
   it("produces a stable signature for a fixed draft state", async () => {
@@ -245,13 +155,12 @@ describe("getLiveStateSig", () => {
     const sig = await getLiveStateSig(client, "d1");
     expect(sig).toEqual(await getLiveStateSig(client, "d1"));
     // Pin the literal so a reordering that changes composition is caught.
-    expect(sig.sig).toMatchInlineSnapshot(`"drafting|1|Alice:Bob:Carol"`);
+    expect(sig.sig).toMatchInlineSnapshot(`"drafting|1"`);
   });
 
-  it("produces distinct sigs for phase, match-count, and seat-name changes", async () => {
+  it("produces distinct sigs for phase and match-count changes", async () => {
     const db = await createMemDb();
     await insertDraft(db, "draft-1", { phase: "drafting" });
-    await insertSeatToken(db, "draft-1", 1, { displayName: "Alice" });
 
     const sigs = new Set<string>();
     sigs.add((await getLiveStateSig(db, "draft-1")).sig);
@@ -265,12 +174,6 @@ describe("getLiveStateSig", () => {
     await insertMatch(db, "draft-1", 1, 2, 2, 1);
     sigs.add((await getLiveStateSig(db, "draft-1")).sig);
 
-    await db.execute({
-      sql: "UPDATE seat_tokens SET display_name = 'Alicia' WHERE draft_id = ? AND seat = 1",
-      args: ["draft-1"],
-    });
-    sigs.add((await getLiveStateSig(db, "draft-1")).sig);
-
-    expect(sigs.size).toBe(4);
+    expect(sigs.size).toBe(3);
   });
 });

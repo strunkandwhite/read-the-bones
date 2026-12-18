@@ -60,9 +60,8 @@ function resetStores() {
     hideTaken: true,
     completedDraftIds: [],
     hydrated: false,
-    pickVersion: 0,
     dataVersion: 0,
-    liveDraftStatus: null,
+    draftStatus: null,
     board: null,
     poolAsOfDraft: null,
     syncStatus: {
@@ -324,21 +323,7 @@ describe("cardStore — fetchCardData", () => {
     expect(cardsUrl).toContain("v=server-hash");
   });
 
-  it("pick-driven fetch (includeDraftStats=false) only calls /api/cards, not /api/draft-stats", async () => {
-    useDraftStore.setState({ selectedDrafts: new Set(["d1"]) });
-
-    // Wait for any subscription-triggered fetch to settle
-    await vi.waitFor(() => expect(useCardStore.getState().isLoading).toBe(false));
-    fetchSpy.mockClear();
-
-    await useCardStore.getState().fetchCardData({ includeDraftStats: false });
-
-    const urls = fetchSpy.mock.calls.map((c: unknown[]) => String(c[0]));
-    expect(urls.some((u: string) => u.includes("/api/cards"))).toBe(true);
-    expect(urls.every((u: string) => !u.includes("/api/draft-stats"))).toBe(true);
-  });
-
-  it("default fetch (includeDraftStats=true) calls both /api/cards and /api/draft-stats", async () => {
+  it("fetchCardData calls both /api/cards and /api/draft-stats", async () => {
     useDraftStore.setState({ selectedDrafts: new Set(["d1"]) });
 
     // Wait for any subscription-triggered fetch to settle
@@ -352,7 +337,7 @@ describe("cardStore — fetchCardData", () => {
     expect(urls.some((u: string) => u.includes("/api/draft-stats"))).toBe(true);
   });
 
-  it("pickVersion bump does NOT call /api/cards — taken state is derived from board.picks instead", async () => {
+  it("a pick arriving in board does NOT call /api/cards — taken state is derived from board.picks instead", async () => {
     // Populate card data with a card + cube copies so taken-state computation is meaningful.
     useCardStore.setState({
       cardData: {
@@ -390,7 +375,7 @@ describe("cardStore — fetchCardData", () => {
       bannedCards: [],
       redactedSeats: [],
     };
-    useDraftStore.setState({ board: boardWithPick, pickVersion: 1 });
+    useDraftStore.setState({ board: boardWithPick });
 
     // Give the subscription a tick to run
     await Promise.resolve();

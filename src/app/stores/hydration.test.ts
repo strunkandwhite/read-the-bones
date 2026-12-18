@@ -23,7 +23,7 @@ function resetStores() {
     completedDraftIds: [],
     hydrated: false,
     dataVersion: 0,
-    liveDraftStatus: null,
+    draftStatus: null,
     board: null,
     poolAsOfDraft: null,
     syncStatus: { lastSyncedAt: "0", syncInProgress: false, activeDrafts: [] },

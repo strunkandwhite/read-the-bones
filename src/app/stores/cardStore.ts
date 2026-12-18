@@ -200,11 +200,7 @@ interface CardStoreState {
   timingPickOverride: number | null;
 
   // Actions
-  //
-  // fetchCardData({ includeDraftStats }) — pass false to skip the /api/draft-stats
-  // request. Draft-stats cover completed drafts only and do not change mid-draft;
-  // pick-driven refetches can safely omit them (saves one request per pick).
-  fetchCardData: (opts?: { includeDraftStats?: boolean }) => Promise<void>;
+  fetchCardData: () => Promise<void>;
   hydrate: (initial: CardStatsResponse, draftStats: DraftStatsResponse) => void;
   setSearchQuery: (query: string) => void;
   setColorFilter: (colors: string[]) => void;
@@ -410,7 +406,7 @@ export const useCardStore = create<CardStoreState>()(
       recompute();
     },
 
-    fetchCardData: async ({ includeDraftStats = true } = {}) => {
+    fetchCardData: async () => {
       // If a fetch is already in flight, record that another run is needed
       // and return — the in-flight fetch will re-run on completion.
       if (fetchInFlight) {
@@ -467,22 +463,14 @@ export const useCardStore = create<CardStoreState>()(
         if (activeDraft) params.set("activeDraft", activeDraft);
         if (effectivePool) params.set("poolAsOfDraft", effectivePool);
 
-        // Draft-stats cover completed drafts only and cannot change mid-draft.
-        // Skip the /api/draft-stats request when a pick triggered this fetch
-        // (the caller sets includeDraftStats=false for pick-driven refetches).
-        const fetches: [Promise<Response>, Promise<Response> | null] = [
-          fetch(`/api/cards?${params}`),
-          includeDraftStats
-            ? (() => {
-                const statsParams = new URLSearchParams();
-                statsParams.set("drafts", draftsParam);
-                statsParams.set("v", currentHash);
-                return fetch(`/api/draft-stats?${statsParams}`);
-              })()
-            : null,
-        ];
+        const statsParams = new URLSearchParams();
+        statsParams.set("drafts", draftsParam);
+        statsParams.set("v", currentHash);
 
-        const [cardsRes, statsRes] = await Promise.all(fetches);
+        const [cardsRes, statsRes] = await Promise.all([
+          fetch(`/api/cards?${params}`),
+          fetch(`/api/draft-stats?${statsParams}`),
+        ]);
 
         // Only commit if this response is still the latest request.
         // A superseded response (requestId < fetchRequestId) is discarded
